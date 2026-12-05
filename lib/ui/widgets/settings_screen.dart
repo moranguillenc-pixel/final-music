@@ -209,13 +209,58 @@ class SettingsScreen extends StatelessWidget {
                       style: t.bodyFont(TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: t.textPrimary)),
                     ),
                     subtitle: Text(
-                      'Iguala el volumen entre canciones oficiales y covers',
+                      'Protege contra saturación y nivela el volumen entre canciones',
                       style: t.bodyFont(TextStyle(fontSize: 12, color: t.textMuted)),
                     ),
                     value: audio.normalizeLoudness,
                     activeThumbColor: t.secondary,
                     onChanged: audio.toggleNormalization,
                   ),
+                  if (audio.normalizeLoudness) ...[
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: ChoiceChip(
+                            label: const Center(child: Text('Fiel (Opción A)')),
+                            selected: settings.normalizationMode == NormalizationMode.faithful,
+                            selectedColor: t.primary.withValues(alpha: 0.22),
+                            labelStyle: t.bodyFont(TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: settings.normalizationMode == NormalizationMode.faithful
+                                  ? t.primary
+                                  : t.textMuted,
+                            )),
+                            onSelected: (_) async {
+                              await settings.setNormalizationMode(NormalizationMode.faithful);
+                              await audio.refreshAudioFilters();
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: ChoiceChip(
+                            label: const Center(child: Text('Dinámico (Opción B)')),
+                            selected: settings.normalizationMode == NormalizationMode.dynamic,
+                            selectedColor: t.primary.withValues(alpha: 0.22),
+                            labelStyle: t.bodyFont(TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: settings.normalizationMode == NormalizationMode.dynamic
+                                  ? t.primary
+                                  : t.textMuted,
+                            )),
+                            onSelected: (_) async {
+                              await settings.setNormalizationMode(NormalizationMode.dynamic);
+                              await audio.refreshAudioFilters();
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                  ],
                   Divider(color: t.border, height: 1),
                   ListTile(
                     contentPadding: EdgeInsets.zero,

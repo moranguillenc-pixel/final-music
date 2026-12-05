@@ -23,7 +23,7 @@ Future<void> main() async {
       builder: () => CarlitosAudioHandler(),
       config: const AudioServiceConfig(
         androidNotificationChannelId: 'com.carlitos.music.channel.audio',
-        androidNotificationChannelName: 'Carlitos Music',
+        androidNotificationChannelName: 'The Final Music',
         androidNotificationOngoing: true,
         androidStopForegroundOnPause: true,
       ),
@@ -73,7 +73,7 @@ class CarlitosMusicApp extends StatelessWidget {
       animation: Listenable.merge([themeCtrl, settings]),
       builder: (context, _) {
         return MaterialApp(
-          title: 'Carlitos Music',
+          title: 'The Final Music',
           debugShowCheckedModeBanner: false,
           theme: buildMaterialTheme(themeCtrl.tokens),
           builder: (context, child) {

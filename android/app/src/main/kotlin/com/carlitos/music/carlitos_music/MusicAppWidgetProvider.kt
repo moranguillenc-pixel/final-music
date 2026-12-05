@@ -58,7 +58,7 @@ class MusicAppWidgetProvider : AppWidgetProvider() {
             appWidgetId: Int
         ) {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            val title = prefs.getString("title", "Carlitos Music") ?: "Carlitos Music"
+            val title = prefs.getString("title", "The Final Music") ?: "The Final Music"
             val artist = prefs.getString("artist", "Toca para abrir tu playlist") ?: ""
             val isPlaying = prefs.getBoolean("isPlaying", false)
 

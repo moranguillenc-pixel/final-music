@@ -252,6 +252,7 @@ class _NowPlayingPanelState extends State<NowPlayingPanel> {
                         duration: const Duration(milliseconds: 220),
                         width: 64,
                         height: 64,
+                        alignment: Alignment.center,
                         decoration: BoxDecoration(
                           color: t.primary,
                           shape: BoxShape.circle,

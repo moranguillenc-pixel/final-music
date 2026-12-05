@@ -6,6 +6,7 @@ class TrackItem {
   final String thumbnailUrl;
   final int position;
   final String? localPath;
+  final double loudnessDb;
 
   const TrackItem({
     required this.videoId,
@@ -15,6 +16,7 @@ class TrackItem {
     required this.thumbnailUrl,
     required this.position,
     this.localPath,
+    this.loudnessDb = 0.0,
   });
 
   bool get isDownloaded => localPath != null && localPath!.isNotEmpty;
@@ -35,6 +37,7 @@ class TrackItem {
     String? thumbnailUrl,
     int? position,
     String? localPath,
+    double? loudnessDb,
   }) {
     return TrackItem(
       videoId: videoId,
@@ -44,6 +47,7 @@ class TrackItem {
       thumbnailUrl: thumbnailUrl ?? this.thumbnailUrl,
       position: position ?? this.position,
       localPath: localPath ?? this.localPath,
+      loudnessDb: loudnessDb ?? this.loudnessDb,
     );
   }
 
@@ -56,6 +60,7 @@ class TrackItem {
         'thumbnail_url': thumbnailUrl,
         'position': position,
         'local_path': localPath,
+        'loudness_db': loudnessDb,
       };
 
   factory TrackItem.fromMap(Map<String, dynamic> map) => TrackItem(
@@ -67,6 +72,7 @@ class TrackItem {
             'https://i.ytimg.com/vi/${map['video_id']}/hqdefault.jpg',
         position: map['position'] as int? ?? 0,
         localPath: map['local_path'] as String?,
+        loudnessDb: (map['loudness_db'] as num?)?.toDouble() ?? 0.0,
       );
 }
 

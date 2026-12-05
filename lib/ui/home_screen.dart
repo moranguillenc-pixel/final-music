@@ -67,7 +67,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
                 const SizedBox(width: 9),
                 Text(
-                  'CARLITOS MUSIC',
+                  'THE FINAL MUSIC',
                   style: t.monoFont(TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w700,

@@ -10,7 +10,7 @@ class MainActivity : AudioServiceActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.carlitos.music/widget")
             .setMethodCallHandler { call, result ->
                 if (call.method == "updateWidget") {
-                    val title = call.argument<String>("title") ?: "Carlitos Music"
+                    val title = call.argument<String>("title") ?: "The Final Music"
                     val artist = call.argument<String>("artist") ?: ""
                     val isPlaying = call.argument<Boolean>("isPlaying") ?: false
                     MusicAppWidgetProvider.saveAndRefresh(this, title, artist, isPlaying)

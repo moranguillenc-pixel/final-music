@@ -22,7 +22,7 @@ class DatabaseService {
     final dbPath = p.join(dir.path, 'carlitos_music.db');
     _db = await openDatabase(
       dbPath,
-      version: 2,
+      version: 3,
       onCreate: (database, version) async {
         await database.execute('''
           CREATE TABLE tracks (
@@ -34,6 +34,7 @@ class DatabaseService {
             thumbnail_url TEXT NOT NULL,
             position INTEGER NOT NULL,
             local_path TEXT,
+            loudness_db REAL NOT NULL DEFAULT 0.0,
             PRIMARY KEY (playlist_id, position)
           )
         ''');
@@ -52,6 +53,13 @@ class DatabaseService {
       onUpgrade: (database, oldVersion, newVersion) async {
         if (oldVersion < 2) {
           await _createHistoryTable(database);
+        }
+        if (oldVersion < 3) {
+          try {
+            await database.execute(
+              'ALTER TABLE tracks ADD COLUMN loudness_db REAL NOT NULL DEFAULT 0.0',
+            );
+          } catch (_) {}
         }
       },
     );
@@ -191,6 +199,16 @@ class DatabaseService {
     await database.update(
       'tracks',
       {'local_path': localPath},
+      where: 'video_id = ?',
+      whereArgs: [videoId],
+    );
+  }
+
+  Future<void> updateLoudnessDb(String videoId, double loudnessDb) async {
+    final database = await db;
+    await database.update(
+      'tracks',
+      {'loudness_db': loudnessDb},
       where: 'video_id = ?',
       whereArgs: [videoId],
     );

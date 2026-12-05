@@ -95,6 +95,7 @@ class AudioController extends ChangeNotifier {
   bool _isRecoveringEof = false;
   bool _restoredLocalQueue = false;
   double _currentLoudnessDb = 0.0;
+  bool _lavfiAlimiterSupported = true;
 
   final List<StreamSubscription<dynamic>> _subs = [];
 
@@ -108,7 +109,7 @@ class AudioController extends ChangeNotifier {
     player = Player(
       configuration: const PlayerConfiguration(
         osc: false,
-        title: 'Carlitos Music',
+        title: 'The Final Music',
       ),
     );
     _bindPlayerStreams();
@@ -304,6 +305,20 @@ class AudioController extends ChangeNotifier {
         return;
       }
       next();
+    }));
+    _subs.add(player.stream.log.listen((log) {
+      final msg = '${log.prefix}: ${log.text}';
+      if (msg.contains('alimiter') || msg.contains('dynaudnorm') || msg.contains('lavfi') || log.level == 'error') {
+        debugPrint('[CARLITOS_MPV] (${log.level}) $msg');
+        if ((msg.contains('alimiter') || msg.contains('lavfi')) &&
+            (log.level == 'error' || msg.contains('No such filter') || msg.contains('Error'))) {
+          if (_lavfiAlimiterSupported) {
+            _lavfiAlimiterSupported = false;
+            debugPrint('[CARLITOS_AUDIO] alimiter unavailable on this build -> clamping volume <= 100.0');
+            unawaited(_applyAudioFilters());
+          }
+        }
+      }
     }));
     _subs.add(player.stream.error.listen((err) {
       if (err.isNotEmpty) {
@@ -572,16 +587,19 @@ class AudioController extends ChangeNotifier {
       if (track.isDownloaded && await File(track.localPath!).exists()) {
         media = Media(track.localPath!);
         activeCodec = 'OFFLINE';
-        _currentLoudnessDb = 0.0;
+        _currentLoudnessDb = track.loudnessDb;
       } else if (preloaded != null) {
         media = Media(preloaded);
         activeCodec = 'INSTANT OPUS';
-        _currentLoudnessDb = 0.0;
+        _currentLoudnessDb = track.loudnessDb;
       } else {
         final stream = await yt.getAudioStream(track.videoId);
         media = Media(stream.url, httpHeaders: stream.headers);
         activeCodec = stream.codec;
         _currentLoudnessDb = stream.loudnessDb;
+        if ((stream.loudnessDb - track.loudnessDb).abs() > 0.05) {
+          unawaited(db.updateLoudnessDb(track.videoId, stream.loudnessDb));
+        }
         if (track.artist.isEmpty && stream.author.isNotEmpty) {
           final updated = track.copyWith(artist: stream.author);
           queue[index] = updated;
@@ -742,29 +760,20 @@ class AudioController extends ChangeNotifier {
     await prefs.setStringList('eq_gains', eqGains.map((e) => e.toString()).toList());
   }
 
+  Future<void> refreshAudioFilters() => _applyAudioFilters();
+
   Future<void> _applyAudioFilters() async {
     final native = player.platform;
     if (native is! NativePlayer) return;
 
-    // Cross-platform ReplayGain / LUFS volume normalization using YouTube's loudnessDb
-    final targetVolume = normalizeLoudness
-        ? (100.0 * math.pow(10.0, -_currentLoudnessDb / 20.0)).clamp(55.0, 140.0)
-        : 100.0;
-    try {
-      await player.setVolume(targetVolume);
-    } catch (_) {}
-
-    // libmpv-android-audio-build may not bundle lavfi dynaudnorm; keep LUFS volume
-    // normalization active on Android and full lavfi chain on Desktop Linux.
-    if (Platform.isAndroid) return;
+    final isDynamic =
+        normalizeLoudness && settings.normalizationMode == NormalizationMode.dynamic;
 
     final filters = <String>[];
-    if (normalizeLoudness) {
-      // Smooth real-time loudness normalization without clipping
-      filters.add('dynaudnorm=f=150:g=15:p=0.92:m=10');
+    if (isDynamic && _lavfiAlimiterSupported) {
+      filters.add('dynaudnorm=f=250:g=21:p=0.92:m=6:s=12');
     }
     if (eqEnabled) {
-      // 10-band equalizer via FFmpeg equalizer chain
       const freqs = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
       for (var i = 0; i < 10; i++) {
         final g = eqGains[i];
@@ -773,12 +782,44 @@ class AudioController extends ChangeNotifier {
         }
       }
     }
+    if (normalizeLoudness && _lavfiAlimiterSupported) {
+      // Peak limiter must always be last in the af chain (after EQ)
+      filters.add('alimiter=limit=0.95:attack=5:release=50');
+    }
 
     try {
       await native.setProperty('af', filters.join(','));
     } catch (e) {
-      debugPrint('Audio filter error: $e');
+      debugPrint('[CARLITOS_AUDIO] af property failed ($e)');
+      _lavfiAlimiterSupported = false;
     }
+
+    double targetVolume = 100.0;
+    if (normalizeLoudness) {
+      if (isDynamic && _lavfiAlimiterSupported) {
+        // Dynamic mode uses dynaudnorm + alimiter; keep setVolume at 100 to avoid double scaling
+        targetVolume = 100.0;
+      } else {
+        // Faithful mode (Option A): expanded -8 dB .. +8 dB range
+        final clampedDb = _currentLoudnessDb.clamp(-8.0, 8.0);
+        final rawVol = 100.0 * math.pow(10.0, -clampedDb / 20.0);
+        // Safety rule: if alimiter failed/unavailable on Android, NEVER exceed 100.0
+        final maxVol = (Platform.isAndroid && !_lavfiAlimiterSupported) ? 100.0 : 150.0;
+        targetVolume = rawVol.clamp(40.0, maxVol).toDouble();
+      }
+    }
+
+    try {
+      await player.setVolume(targetVolume);
+    } catch (_) {}
+
+    debugPrint(
+      '[CARLITOS_AUDIO] mode=${settings.normalizationMode.name} '
+      'alimiterSupported=$_lavfiAlimiterSupported '
+      'loudnessDb=${_currentLoudnessDb.toStringAsFixed(2)} '
+      'vol=${targetVolume.toStringAsFixed(1)} '
+      'af="${filters.join(',')}"',
+    );
   }
 
   Future<void> _loadLyricsFor(TrackItem track) async {

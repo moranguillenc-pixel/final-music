@@ -254,7 +254,13 @@ class YoutubeService {
       final kbps = (((chosen['bitrate'] as num?) ?? 128000) / 1000).round();
       final isOpus = mime.contains('opus') || mime.contains('webm');
       final label = '${isOpus ? "OPUS" : "AAC"} $kbps';
-      final loudnessDb = (chosen['loudnessDb'] as num?)?.toDouble() ?? 0.0;
+      final audioCfg =
+          (data['playerConfig'] as Map<String, dynamic>?)?['audioConfig']
+              as Map<String, dynamic>?;
+      final perceptual = (audioCfg?['perceptualLoudnessDb'] as num?)?.toDouble();
+      final targetLkfs = (audioCfg?['loudnessTargetLkfs'] as num?)?.toDouble() ?? -14.0;
+      final loudnessDb = (chosen['loudnessDb'] as num?)?.toDouble() ??
+          (perceptual != null ? perceptual - targetLkfs : 0.0);
       final entry = _CachedStream(
         chosen['url'] as String,
         label,
