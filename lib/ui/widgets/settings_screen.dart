@@ -1,0 +1,332 @@
+import 'package:flutter/material.dart';
+
+import '../../services/audio_controller.dart';
+import '../../services/settings_controller.dart';
+import '../../theme/app_themes.dart';
+import 'eq_sheet.dart';
+
+class SettingsScreen extends StatelessWidget {
+  final AudioController audio;
+  final ThemeController themeCtrl;
+  final SettingsController settings;
+
+  const SettingsScreen({
+    super.key,
+    required this.audio,
+    required this.themeCtrl,
+    required this.settings,
+  });
+
+  String _scaleLabel(double v) {
+    if (v <= 0.90) return 'Pequeño';
+    if (v <= 1.05) return 'Normal';
+    if (v <= 1.20) return 'Grande';
+    return 'Extra Grande';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppThemeTokens.of(context);
+    final downloadedCount = audio.allTracks.where((tr) => tr.isDownloaded).length;
+
+    return AnimatedBuilder(
+      animation: Listenable.merge([audio, themeCtrl, settings]),
+      builder: (context, _) {
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 36),
+          children: [
+            Text(
+              'Configuración',
+              style: t.headingFont(TextStyle(
+                fontSize: 24,
+                fontWeight: FontWeight.w700,
+                color: t.textPrimary,
+              )),
+            ),
+            const SizedBox(height: 18),
+
+            // Section: Apariencia y Temas
+            _sectionHeader(t, 'APARIENCIA Y TEMAS'),
+            const SizedBox(height: 10),
+            GridView.count(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              crossAxisCount: MediaQuery.sizeOf(context).width >= 600 ? 4 : 2,
+              mainAxisSpacing: 10,
+              crossAxisSpacing: 10,
+              childAspectRatio: 1.7,
+              children: AppThemeId.values.map((id) {
+                final theme = appThemes[id]!;
+                final selected = themeCtrl.current == id;
+                return InkWell(
+                  onTap: () => themeCtrl.setTheme(id),
+                  borderRadius: BorderRadius.circular(t.cardRadius),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 220),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: theme.surface,
+                      borderRadius: BorderRadius.circular(t.cardRadius),
+                      border: Border.all(
+                        color: selected ? theme.primary : theme.border,
+                        width: selected ? 2 : 1,
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              width: 14,
+                              height: 14,
+                              decoration: BoxDecoration(
+                                color: theme.primary,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Container(
+                              width: 10,
+                              height: 10,
+                              decoration: BoxDecoration(
+                                color: theme.secondary,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const Spacer(),
+                            if (selected)
+                              Icon(Icons.check_circle_rounded, size: 16, color: theme.primary),
+                          ],
+                        ),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              theme.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.headingFont(TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: theme.textPrimary,
+                              )),
+                            ),
+                            Text(
+                              theme.subtitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.bodyFont(TextStyle(
+                                fontSize: 10.5,
+                                color: theme.textMuted,
+                              )),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+
+            const SizedBox(height: 22),
+
+            // Section: Tamaño de letra
+            _sectionHeader(t, 'TEXTO Y LEGIBILIDAD'),
+            const SizedBox(height: 8),
+            _card(
+              t,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Tamaño de letra',
+                        style: t.bodyFont(TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: t.textPrimary,
+                        )),
+                      ),
+                      Text(
+                        '${_scaleLabel(settings.textScale)} (${(settings.textScale * 100).round()}%)',
+                        style: t.monoFont(TextStyle(fontSize: 12, color: t.primary)),
+                      ),
+                    ],
+                  ),
+                  Slider(
+                    value: settings.textScale,
+                    min: 0.85,
+                    max: 1.35,
+                    divisions: 10,
+                    activeColor: t.primary,
+                    inactiveColor: t.surfaceHigh,
+                    onChanged: settings.setTextScale,
+                  ),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text('Aa', style: TextStyle(fontSize: 12, color: t.textMuted)),
+                      Text('Aa', style: TextStyle(fontSize: 18, color: t.textPrimary)),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+
+            const SizedBox(height: 22),
+
+            // Section: Reproducción y Audio
+            _sectionHeader(t, 'AUDIO Y REPRODUCCIÓN'),
+            const SizedBox(height: 8),
+            _card(
+              t,
+              child: Column(
+                children: [
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      'Precarga instantánea de siguiente canción',
+                      style: t.bodyFont(TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: t.textPrimary)),
+                    ),
+                    subtitle: Text(
+                      'Descarga el siguiente tema en caché para cambiar sin pausa',
+                      style: t.bodyFont(TextStyle(fontSize: 12, color: t.textMuted)),
+                    ),
+                    value: settings.preloadNextTrack,
+                    activeThumbColor: t.primary,
+                    onChanged: settings.setPreloadNextTrack,
+                  ),
+                  Divider(color: t.border, height: 1),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      'Normalización de volumen',
+                      style: t.bodyFont(TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: t.textPrimary)),
+                    ),
+                    subtitle: Text(
+                      'Iguala el volumen entre canciones oficiales y covers',
+                      style: t.bodyFont(TextStyle(fontSize: 12, color: t.textMuted)),
+                    ),
+                    value: audio.normalizeLoudness,
+                    activeThumbColor: t.secondary,
+                    onChanged: audio.toggleNormalization,
+                  ),
+                  Divider(color: t.border, height: 1),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.graphic_eq_rounded, color: t.primary),
+                    title: Text(
+                      'Ecualizador de 10 bandas',
+                      style: t.bodyFont(TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: t.textPrimary)),
+                    ),
+                    subtitle: Text(
+                      audio.eqEnabled ? 'Activo • Preset: ${audio.activePreset}' : 'Desactivado',
+                      style: t.bodyFont(TextStyle(fontSize: 12, color: t.textMuted)),
+                    ),
+                    trailing: Icon(Icons.chevron_right_rounded, color: t.textMuted),
+                    onTap: () => showEqualizerSheet(context, audio),
+                  ),
+                ],
+              ),
+            ),
+
+            const SizedBox(height: 22),
+
+            // Section: Letras y Datos
+            _sectionHeader(t, 'LETRAS Y ALMACENAMIENTO'),
+            const SizedBox(height: 8),
+            _card(
+              t,
+              child: Column(
+                children: [
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      'Traducir letras al español automáticamente',
+                      style: t.bodyFont(TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: t.textPrimary)),
+                    ),
+                    subtitle: Text(
+                      'Muestra la traducción debajo de cada verso en inglés/japonés',
+                      style: t.bodyFont(TextStyle(fontSize: 12, color: t.textMuted)),
+                    ),
+                    value: settings.autoTranslateLyrics,
+                    activeThumbColor: t.primary,
+                    onChanged: settings.setAutoTranslateLyrics,
+                  ),
+                  Divider(color: t.border, height: 1),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(
+                      'Modo ahorro de datos móviles',
+                      style: t.bodyFont(TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: t.textPrimary)),
+                    ),
+                    subtitle: Text(
+                      'Desactiva la precarga en segundo plano cuando uses 4G/5G',
+                      style: t.bodyFont(TextStyle(fontSize: 12, color: t.textMuted)),
+                    ),
+                    value: settings.dataSaver,
+                    activeThumbColor: t.secondary,
+                    onChanged: settings.setDataSaver,
+                  ),
+                  Divider(color: t.border, height: 1),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.offline_pin_rounded, color: t.secondary),
+                    title: Text(
+                      'Modo Viaje / Caché',
+                      style: t.bodyFont(TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: t.textPrimary)),
+                    ),
+                    subtitle: Text(
+                      '$downloadedCount canciones guardadas offline • ${audio.allTracks.length} en biblioteca',
+                      style: t.bodyFont(TextStyle(fontSize: 12, color: t.textMuted)),
+                    ),
+                    trailing: TextButton(
+                      onPressed: () async {
+                        await audio.yt.clearPreloadCache();
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Caché temporal limpiada')),
+                          );
+                        }
+                      },
+                      child: Text('Limpiar caché', style: TextStyle(color: t.primary)),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _sectionHeader(AppThemeTokens t, String label) {
+    return Text(
+      label,
+      style: t.monoFont(TextStyle(
+        fontSize: 11,
+        fontWeight: FontWeight.w700,
+        color: t.textMuted,
+        letterSpacing: 1.2,
+      )),
+    );
+  }
+
+  Widget _card(AppThemeTokens t, {required Widget child}) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      decoration: BoxDecoration(
+        color: t.surface,
+        borderRadius: BorderRadius.circular(t.cardRadius),
+        border: Border.all(color: t.border),
+      ),
+      child: child,
+    );
+  }
+}

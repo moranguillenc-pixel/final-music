@@ -1,0 +1,367 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+import '../models/track_item.dart';
+
+class DatabaseService {
+  static const defaultPlaylistId = 'PLVevoCmFADZM';
+  Database? _db;
+
+  Future<Database> get db async {
+    if (_db != null) return _db!;
+    if (Platform.isLinux || Platform.isWindows || Platform.isMacOS) {
+      sqfliteFfiInit();
+      databaseFactory = databaseFactoryFfi;
+    }
+    final dir = await getApplicationSupportDirectory();
+    final dbPath = p.join(dir.path, 'carlitos_music.db');
+    _db = await openDatabase(
+      dbPath,
+      version: 2,
+      onCreate: (database, version) async {
+        await database.execute('''
+          CREATE TABLE tracks (
+            playlist_id TEXT NOT NULL,
+            video_id TEXT NOT NULL,
+            title TEXT NOT NULL,
+            artist TEXT NOT NULL,
+            duration_seconds INTEGER NOT NULL DEFAULT 0,
+            thumbnail_url TEXT NOT NULL,
+            position INTEGER NOT NULL,
+            local_path TEXT,
+            PRIMARY KEY (playlist_id, position)
+          )
+        ''');
+        await database.execute(
+          'CREATE INDEX idx_tracks_playlist ON tracks (playlist_id, position)',
+        );
+        await database.execute('''
+          CREATE TABLE lyrics_cache (
+            video_id TEXT PRIMARY KEY,
+            lrc_raw TEXT NOT NULL,
+            translated_json TEXT
+          )
+        ''');
+        await _createHistoryTable(database);
+      },
+      onUpgrade: (database, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          await _createHistoryTable(database);
+        }
+      },
+    );
+    return _db!;
+  }
+
+  Future<List<TrackItem>> loadTracks(String playlistId) async {
+    final database = await db;
+    if (playlistId == defaultPlaylistId) {
+      await _fixKnockoffTracks(database);
+    }
+    var rows = await database.query(
+      'tracks',
+      where: 'playlist_id = ?',
+      whereArgs: [playlistId],
+      orderBy: 'position ASC',
+    );
+
+    if (rows.isEmpty && playlistId == defaultPlaylistId) {
+      await _seedDefaultPlaylist(database);
+      rows = await database.query(
+        'tracks',
+        where: 'playlist_id = ?',
+        whereArgs: [playlistId],
+        orderBy: 'position ASC',
+      );
+    }
+
+    return rows.map(TrackItem.fromMap).toList();
+  }
+
+  Future<void> _fixKnockoffTracks(Database database) async {
+    const replacements = {
+      '0shyscsygEM': ('CVxMTl6cUSE', 'Gangnam Style (강남스타일)', 'PSY', 219),
+      '9bZkp7q19f0': ('CVxMTl6cUSE', 'Gangnam Style (강남스타일)', 'PSY', 219),
+      'qMCoV-BAYRQ': ('8dTmPIBNG4M', "Don't Stop The Party", 'Pitbull ft. TJR', 206),
+      'i0vFid2tKbI': ('8dTmPIBNG4M', "Don't Stop The Party", 'Pitbull ft. TJR', 206),
+      '6wSZgOmBWhU': ('NAHO25MmpYc', 'Billionaire (feat. Bruno Mars)', 'Travie McCoy ft. Bruno Mars', 211),
+      '8aRor905cCw': ('NAHO25MmpYc', 'Billionaire (feat. Bruno Mars)', 'Travie McCoy ft. Bruno Mars', 211),
+      '0b8qubOtLI8': ('Y7n5JX0zxSw', 'Gentleman', 'PSY', 194),
+      'DxBm-P9f0k0': ('Y7n5JX0zxSw', 'Gentleman', 'PSY', 194),
+      'UFTcbKqfDio': ('UMaCueVOCM4', 'Rain Over Me', 'Pitbull ft. Marc Anthony', 231),
+      'SmM0653YvXU': ('UMaCueVOCM4', 'Rain Over Me', 'Pitbull ft. Marc Anthony', 231),
+      'SxheNZc0ITk': ('C75J03JXz24', "Don't Stop The Music", 'Rihanna', 267),
+      'yd8jh9QYfEs': ('C75J03JXz24', "Don't Stop The Music", 'Rihanna', 267),
+      'QPxKoHetg9o': ('nwsewSMWIas', 'Mr. Saxobeat', 'Alexandra Stan', 195),
+      'NJT0TgmukqY': ('e3atZ1OXfHU', 'I Need Your Love', 'Calvin Harris ft. Ellie Goulding', 235),
+      'AtKZKl7Bgu0': ('e3atZ1OXfHU', 'I Need Your Love', 'Calvin Harris ft. Ellie Goulding', 235),
+      'C7VIdZWVFaQ': ('zhyVUMUKGBE', 'Ayudar a Twilight a Ganar la Corona (Español Latino)', 'MLP Equestria Girls', 173),
+      'CXsZS1C20vU': ('t7_wKm0DeCs', 'Hey Baby (Drop It To The Floor)', 'Pitbull ft. T-Pain', 234),
+      'LefQdEMJP1I': ('t7_wKm0DeCs', 'Hey Baby (Drop It To The Floor)', 'Pitbull ft. T-Pain', 234),
+      'ZHPYjql0M48': ('8OO1pOqRJkA', 'Rabiosa (Spanish Version)', 'Shakira ft. El Cata', 174),
+      'gqdFnKcmOHk': ('8OO1pOqRJkA', 'Rabiosa (Spanish Version)', 'Shakira ft. El Cata', 174),
+      'YsFE301fbdQ': ('T7lOP8v1ZCc', 'Ao to Kirameki (アオとキラメキ)', 'スピラ・スピカ', 235),
+      'P3bXEiKlSR4': ('T7lOP8v1ZCc', 'Ao to Kirameki (アオとキラメキ)', 'スピラ・スピカ', 235),
+    };
+    const removals = ['s_DrhETBL_A', '16-jiyliWAA', 'iYv8Zi_AfwA', 'KSSUz74JHTg'];
+    final batch = database.batch();
+    for (final entry in replacements.entries) {
+      final (newId, title, artist, dur) = entry.value;
+      batch.update(
+        'tracks',
+        {
+          'video_id': newId,
+          'title': title,
+          'artist': artist,
+          'duration_seconds': dur,
+          'thumbnail_url': 'https://i.ytimg.com/vi/$newId/hqdefault.jpg',
+        },
+        where: 'video_id = ?',
+        whereArgs: [entry.key],
+      );
+    }
+    for (final remId in removals) {
+      batch.delete('tracks', where: 'video_id = ?', whereArgs: [remId]);
+    }
+    await batch.commit(noResult: true);
+  }
+
+  Future<void> _seedDefaultPlaylist(Database database) async {
+    try {
+      final raw = await rootBundle.loadString('assets/yo_seed.json');
+      final List<dynamic> items = jsonDecode(raw) as List<dynamic>;
+      final batch = database.batch();
+      for (final item in items) {
+        final m = item as Map<String, dynamic>;
+        batch.insert(
+          'tracks',
+          {
+            'playlist_id': defaultPlaylistId,
+            'video_id': m['videoId'],
+            'title': m['title'] ?? 'Unknown',
+            'artist': m['artist'] ?? '',
+            'duration_seconds': m['duration'] ?? 0,
+            'thumbnail_url': m['thumbnailUrl'] ?? '',
+            'position': m['position'] ?? 0,
+            'local_path': null,
+          },
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+      await batch.commit(noResult: true);
+    } catch (_) {
+      // Seed optional if asset missing
+    }
+  }
+
+  Future<void> saveTracks(String playlistId, List<TrackItem> tracks) async {
+    final database = await db;
+    // Preserve any existing local_path values
+    final existing = await database.query(
+      'tracks',
+      columns: ['video_id', 'local_path'],
+      where: 'playlist_id = ? AND local_path IS NOT NULL',
+      whereArgs: [playlistId],
+    );
+    final localMap = {
+      for (final r in existing) r['video_id'] as String: r['local_path'] as String,
+    };
+
+    await database.transaction((txn) async {
+      await txn.delete('tracks', where: 'playlist_id = ?', whereArgs: [playlistId]);
+      final batch = txn.batch();
+      for (var i = 0; i < tracks.length; i++) {
+        final t = tracks[i].copyWith(
+          position: i,
+          localPath: tracks[i].localPath ?? localMap[tracks[i].videoId],
+        );
+        batch.insert('tracks', t.toMap(playlistId));
+      }
+      await batch.commit(noResult: true);
+    });
+  }
+
+  Future<void> updateLocalPath(String videoId, String? localPath) async {
+    final database = await db;
+    await database.update(
+      'tracks',
+      {'local_path': localPath},
+      where: 'video_id = ?',
+      whereArgs: [videoId],
+    );
+  }
+
+  Future<(String?, List<String>?)> getCachedLyrics(String videoId) async {
+    final database = await db;
+    final rows = await database.query(
+      'lyrics_cache',
+      where: 'video_id = ?',
+      whereArgs: [videoId],
+    );
+    if (rows.isEmpty) return (null, null);
+    final raw = rows.first['lrc_raw'] as String?;
+    final transRaw = rows.first['translated_json'] as String?;
+    List<String>? trans;
+    if (transRaw != null) {
+      trans = (jsonDecode(transRaw) as List<dynamic>).cast<String>();
+    }
+    return (raw, trans);
+  }
+
+  Future<void> _createHistoryTable(Database database) async {
+    await database.execute('''
+      CREATE TABLE IF NOT EXISTS listening_history (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        video_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        artist TEXT NOT NULL,
+        thumbnail_url TEXT NOT NULL,
+        seconds_listened INTEGER NOT NULL DEFAULT 0,
+        played_at INTEGER NOT NULL
+      )
+    ''');
+    await database.execute(
+      'CREATE INDEX IF NOT EXISTS idx_history_played ON listening_history (played_at DESC)',
+    );
+  }
+
+  Future<void> logListeningSession({
+    required TrackItem track,
+    required int secondsListened,
+  }) async {
+    if (secondsListened < 5) return;
+    final database = await db;
+    await database.insert('listening_history', {
+      'video_id': track.videoId,
+      'title': track.title,
+      'artist': track.displayArtist,
+      'thumbnail_url': track.thumbnailUrl,
+      'seconds_listened': secondsListened,
+      'played_at': DateTime.now().millisecondsSinceEpoch,
+    });
+  }
+
+  Future<List<WrappedSongStat>> getRecentTracks({int limit = 8}) async {
+    final database = await db;
+    final rows = await database.rawQuery('''
+      SELECT video_id, title, artist, thumbnail_url,
+             COUNT(*) AS plays,
+             SUM(seconds_listened) AS total_sec,
+             MAX(played_at) AS last_played
+      FROM listening_history
+      GROUP BY video_id
+      ORDER BY last_played DESC
+      LIMIT ?
+    ''', [limit]);
+    return rows
+        .map((r) => WrappedSongStat(
+              videoId: r['video_id'] as String,
+              title: r['title'] as String,
+              artist: r['artist'] as String,
+              thumbnailUrl: r['thumbnail_url'] as String,
+              plays: (r['plays'] as num).toInt(),
+              seconds: (r['total_sec'] as num).toInt(),
+            ))
+        .toList();
+  }
+
+  Future<WrappedStats> getWrappedStats() async {
+    final database = await db;
+    final totals = await database.rawQuery('''
+      SELECT
+        COALESCE(SUM(seconds_listened), 0) AS total_sec,
+        COUNT(*) AS total_plays,
+        COUNT(DISTINCT video_id) AS unique_tracks,
+        COUNT(DISTINCT artist) AS unique_artists
+      FROM listening_history
+    ''');
+
+    final topSongsRows = await database.rawQuery('''
+      SELECT video_id, title, artist, thumbnail_url,
+             COUNT(*) AS plays,
+             SUM(seconds_listened) AS total_sec
+      FROM listening_history
+      GROUP BY video_id
+      ORDER BY total_sec DESC, plays DESC
+      LIMIT 5
+    ''');
+
+    final topArtistsRows = await database.rawQuery('''
+      SELECT artist,
+             COUNT(*) AS plays,
+             SUM(seconds_listened) AS total_sec
+      FROM listening_history
+      WHERE artist != '' AND artist != 'YouTube Music'
+      GROUP BY artist
+      ORDER BY total_sec DESC, plays DESC
+      LIMIT 5
+    ''');
+
+    final hoursRows = await database.rawQuery(
+      'SELECT played_at, seconds_listened FROM listening_history',
+    );
+    final hourBuckets = List<int>.filled(24, 0);
+    for (final r in hoursRows) {
+      final ms = r['played_at'] as int? ?? 0;
+      final sec = r['seconds_listened'] as int? ?? 0;
+      final hour = DateTime.fromMillisecondsSinceEpoch(ms).hour;
+      hourBuckets[hour] += sec;
+    }
+    var peakHour = 20;
+    var maxSec = -1;
+    for (var h = 0; h < 24; h++) {
+      if (hourBuckets[h] > maxSec) {
+        maxSec = hourBuckets[h];
+        peakHour = h;
+      }
+    }
+
+    final row = totals.first;
+    return WrappedStats(
+      totalSeconds: (row['total_sec'] as num?)?.toInt() ?? 0,
+      totalPlays: (row['total_plays'] as num?)?.toInt() ?? 0,
+      uniqueTracks: (row['unique_tracks'] as num?)?.toInt() ?? 0,
+      uniqueArtists: (row['unique_artists'] as num?)?.toInt() ?? 0,
+      peakHour: peakHour,
+      topSongs: topSongsRows
+          .map((r) => WrappedSongStat(
+                videoId: r['video_id'] as String,
+                title: r['title'] as String,
+                artist: r['artist'] as String,
+                thumbnailUrl: r['thumbnail_url'] as String,
+                plays: (r['plays'] as num).toInt(),
+                seconds: (r['total_sec'] as num).toInt(),
+              ))
+          .toList(),
+      topArtists: topArtistsRows
+          .map((r) => WrappedArtistStat(
+                artist: r['artist'] as String,
+                plays: (r['plays'] as num).toInt(),
+                seconds: (r['total_sec'] as num).toInt(),
+              ))
+          .toList(),
+    );
+  }
+
+  Future<void> saveLyricsCache(
+    String videoId,
+    String lrcRaw, {
+    List<String>? translations,
+  }) async {
+    final database = await db;
+    await database.insert(
+      'lyrics_cache',
+      {
+        'video_id': videoId,
+        'lrc_raw': lrcRaw,
+        'translated_json': translations != null ? jsonEncode(translations) : null,
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+}
