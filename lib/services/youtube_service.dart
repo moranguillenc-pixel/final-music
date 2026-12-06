@@ -13,7 +13,8 @@ class _CachedStream {
   final String codecLabel;
   final String mimeType;
   final String author;
-  final double loudnessDb;
+  final double? loudnessDb;
+  final Map<String, String> headers;
   final DateTime fetchedAt;
 
   _CachedStream(
@@ -21,8 +22,10 @@ class _CachedStream {
     this.codecLabel,
     this.mimeType,
     this.author, {
-    this.loudnessDb = 0.0,
-  }) : fetchedAt = DateTime.now();
+    this.loudnessDb,
+    Map<String, String>? headers,
+  })  : headers = headers ?? const {'User-Agent': YoutubeService.visionOsUa},
+        fetchedAt = DateTime.now();
 
   bool get isFresh => DateTime.now().difference(fetchedAt).inHours < 4;
 }
@@ -31,6 +34,10 @@ class YoutubeService {
   static const String visionOsUa =
       'Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 '
       '(KHTML, like Gecko) Version/26.0 Safari/605.1.15';
+  static const String androidVrUa =
+      'com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip';
+  static const String iosUa =
+      'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)';
 
   final YoutubeExplode _yt = YoutubeExplode();
   final http.Client _http = http.Client();
@@ -81,14 +88,36 @@ class YoutubeService {
       final ext = entry.mimeType.contains('webm') ? 'webm' : 'm4a';
       final outFile = File(p.join(cacheDir.path, '$videoId.$ext'));
       if (!await outFile.exists() || await outFile.length() < 4096) {
-        final req = http.Request('GET', uri)
-          ..headers['User-Agent'] = visionOsUa;
-        final resp = await _http.send(req);
-        if (resp.statusCode >= 400) return;
-        final sink = outFile.openWrite();
-        await resp.stream.pipe(sink);
-        await sink.flush();
-        await sink.close();
+        final partFile = File('${outFile.path}.part');
+        IOSink? sink;
+        try {
+          final req = http.Request('GET', uri)
+            ..headers.addAll(entry.headers);
+          final resp = await _http.send(req).timeout(const Duration(seconds: 20));
+          if (resp.statusCode >= 400) return;
+          final expectedLen = resp.contentLength ?? 0;
+          sink = partFile.openWrite();
+          await resp.stream.pipe(sink);
+          await sink.flush();
+          await sink.close();
+          sink = null;
+          final actualLen = await partFile.length();
+          if (actualLen < 4096 || (expectedLen > 0 && actualLen < expectedLen * 0.95)) {
+            await partFile.delete();
+            return;
+          }
+          await partFile.rename(outFile.path);
+        } catch (_) {
+          try {
+            await sink?.close();
+          } catch (_) {}
+          if (await partFile.exists()) {
+            try {
+              await partFile.delete();
+            } catch (_) {}
+          }
+          return;
+        }
       }
       _preloadedFiles[videoId] = outFile.path;
 
@@ -126,23 +155,32 @@ class YoutubeService {
     String videoId, {
     bool forceRefresh = false,
     bool preferAacOrHls = false,
+    bool useAltClient = false,
   }) async {
     if (forceRefresh) {
       _streamCache.remove(videoId);
       _visitorData = null;
     }
     final cached = _streamCache[videoId];
-    if (cached != null && cached.isFresh && !preferAacOrHls) return cached;
+    if (cached != null && cached.isFresh && !preferAacOrHls && !useAltClient) return cached;
+
+    final clients = useAltClient
+        ? const ['ANDROID_VR', 'IOS', 'VISIONOS']
+        : const ['VISIONOS', 'ANDROID_VR', 'IOS'];
 
     Object? lastErr;
-    for (var attempt = 0; attempt < 3; attempt++) {
+    for (var attempt = 0; attempt < clients.length; attempt++) {
       try {
-        return await _resolveOnce(videoId, preferAacOrHls: preferAacOrHls);
+        return await _resolveOnce(
+          videoId,
+          preferAacOrHls: preferAacOrHls,
+          clientProfile: clients[attempt],
+        );
       } catch (e) {
         lastErr = e;
         _visitorData = null;
-        if (attempt < 2) {
-          await Future.delayed(Duration(milliseconds: 700 * (attempt + 1)));
+        if (attempt < clients.length - 1) {
+          await Future.delayed(Duration(milliseconds: 450 * (attempt + 1)));
         }
       }
     }
@@ -152,23 +190,67 @@ class YoutubeService {
   Future<_CachedStream> _resolveOnce(
     String videoId, {
     bool preferAacOrHls = false,
+    String clientProfile = 'VISIONOS',
   }) async {
     final vdata = await _getVisitorData();
-    final body = jsonEncode({
-      'videoId': videoId,
-      'context': {
-        'client': {
+
+    late final Map<String, dynamic> clientCtx;
+    late final String clientUa;
+    late final String clientNameId;
+    late final String clientVer;
+
+    switch (clientProfile) {
+      case 'ANDROID_VR':
+        clientUa = androidVrUa;
+        clientNameId = '28';
+        clientVer = '1.60.19';
+        clientCtx = {
+          'clientName': 'ANDROID_VR',
+          'clientVersion': clientVer,
+          'deviceMake': 'Oculus',
+          'deviceModel': 'Quest 3',
+          'androidSdkVersion': 32,
+          'userAgent': clientUa,
+          'osName': 'Android',
+          'osVersion': '12L',
+          'hl': 'en',
+          'visitorData': vdata,
+        };
+      case 'IOS':
+        clientUa = iosUa;
+        clientNameId = '5';
+        clientVer = '20.10.4';
+        clientCtx = {
+          'clientName': 'IOS',
+          'clientVersion': clientVer,
+          'deviceMake': 'Apple',
+          'deviceModel': 'iPhone16,2',
+          'userAgent': clientUa,
+          'osName': 'iPhone',
+          'osVersion': '18.3.2.22D82',
+          'hl': 'en',
+          'visitorData': vdata,
+        };
+      default:
+        clientUa = visionOsUa;
+        clientNameId = '101';
+        clientVer = '1.02';
+        clientCtx = {
           'clientName': 'VISIONOS',
-          'clientVersion': '1.02',
+          'clientVersion': clientVer,
           'deviceMake': 'Apple',
           'deviceModel': 'RealityDevice17,1',
-          'userAgent': visionOsUa,
+          'userAgent': clientUa,
           'osName': 'visionOS',
           'osVersion': '26.5.23O471',
           'hl': 'en',
           'visitorData': vdata,
-        },
-      },
+        };
+    }
+
+    final body = jsonEncode({
+      'videoId': videoId,
+      'context': {'client': clientCtx},
       'contentCheckOk': true,
       'racyCheckOk': true,
     });
@@ -178,11 +260,12 @@ class YoutubeService {
           Uri.parse('https://www.youtube.com/youtubei/v1/player?prettyPrint=false'),
           headers: {
             'Content-Type': 'application/json',
-            'User-Agent': visionOsUa,
-            'X-YouTube-Client-Name': '101',
-            'X-YouTube-Client-Version': '1.02',
+            'User-Agent': clientUa,
+            'X-YouTube-Client-Name': clientNameId,
+            'X-YouTube-Client-Version': clientVer,
             'X-Goog-Visitor-Id': vdata,
             'Origin': 'https://www.youtube.com',
+            'Referer': 'https://www.youtube.com/',
           },
           body: body,
         )
@@ -260,13 +343,19 @@ class YoutubeService {
       final perceptual = (audioCfg?['perceptualLoudnessDb'] as num?)?.toDouble();
       final targetLkfs = (audioCfg?['loudnessTargetLkfs'] as num?)?.toDouble() ?? -14.0;
       final loudnessDb = (chosen['loudnessDb'] as num?)?.toDouble() ??
-          (perceptual != null ? perceptual - targetLkfs : 0.0);
+          (perceptual != null ? perceptual - targetLkfs : null);
+      final streamHeaders = <String, String>{
+        'User-Agent': clientUa,
+        'Origin': 'https://www.youtube.com',
+        'Referer': 'https://www.youtube.com/',
+      };
       final entry = _CachedStream(
         chosen['url'] as String,
         label,
         mime,
         author,
         loudnessDb: loudnessDb,
+        headers: streamHeaders,
       );
       _streamCache[videoId] = entry;
       return entry;
@@ -274,7 +363,17 @@ class YoutubeService {
 
     final hls = streaming['hlsManifestUrl'] as String?;
     if (hls != null && hls.isNotEmpty) {
-      final entry = _CachedStream(hls, 'HLS AUDIO', 'application/x-mpegURL', author);
+      final entry = _CachedStream(
+        hls,
+        'HLS AUDIO',
+        'application/x-mpegURL',
+        author,
+        headers: {
+          'User-Agent': clientUa,
+          'Origin': 'https://www.youtube.com',
+          'Referer': 'https://www.youtube.com/',
+        },
+      );
       _streamCache[videoId] = entry;
       return entry;
     }
@@ -282,23 +381,25 @@ class YoutubeService {
     throw Exception('Sin formato de audio para $videoId');
   }
 
-  Future<({String url, String codec, String author, double loudnessDb, Map<String, String> headers})>
+  Future<({String url, String codec, String author, double? loudnessDb, Map<String, String> headers})>
       getAudioStream(
     String videoId, {
     bool forceRefresh = false,
     bool preferAacOrHls = false,
+    bool useAltClient = false,
   }) async {
     final entry = await _resolveViaVisionOs(
       videoId,
       forceRefresh: forceRefresh,
       preferAacOrHls: preferAacOrHls,
+      useAltClient: useAltClient,
     );
     return (
       url: entry.url,
       codec: entry.codecLabel,
       author: entry.author,
       loudnessDb: entry.loudnessDb,
-      headers: {'User-Agent': visionOsUa},
+      headers: entry.headers,
     );
   }
 
@@ -527,21 +628,44 @@ class YoutubeService {
     }
     final ext = entry.mimeType.contains('webm') ? 'webm' : 'm4a';
     final outFile = File(p.join(audioDir.path, '$safeId.$ext'));
-    if (await outFile.exists() && await outFile.length() > 1024) {
+    if (await outFile.exists() && await outFile.length() > 4096) {
       return outFile.path;
     }
 
-    final req = http.Request('GET', uri)
-      ..headers['User-Agent'] = visionOsUa;
-    final resp = await _http.send(req);
-    if (resp.statusCode >= 400) {
-      throw Exception('Descarga falló (HTTP ${resp.statusCode})');
+    final partFile = File('${outFile.path}.part');
+    IOSink? sink;
+    try {
+      final req = http.Request('GET', uri)
+        ..headers.addAll(entry.headers);
+      final resp = await _http.send(req).timeout(const Duration(seconds: 30));
+      if (resp.statusCode >= 400) {
+        throw Exception('Descarga falló (HTTP ${resp.statusCode})');
+      }
+      final expectedLen = resp.contentLength ?? 0;
+      sink = partFile.openWrite();
+      await resp.stream.pipe(sink);
+      await sink.flush();
+      await sink.close();
+      sink = null;
+      final actualLen = await partFile.length();
+      if (actualLen < 4096 || (expectedLen > 0 && actualLen < expectedLen * 0.95)) {
+        await partFile.delete();
+        throw Exception('Archivo incompleto ($actualLen bytes)');
+      }
+      if (await outFile.exists()) await outFile.delete();
+      await partFile.rename(outFile.path);
+      return outFile.path;
+    } catch (e) {
+      try {
+        await sink?.close();
+      } catch (_) {}
+      if (await partFile.exists()) {
+        try {
+          await partFile.delete();
+        } catch (_) {}
+      }
+      rethrow;
     }
-    final sink = outFile.openWrite();
-    await resp.stream.pipe(sink);
-    await sink.flush();
-    await sink.close();
-    return outFile.path;
   }
 
   String _extractPlaylistId(String input) {

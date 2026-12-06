@@ -342,8 +342,10 @@ class _PlaylistPanelState extends State<PlaylistPanel> {
             style: FilledButton.styleFrom(backgroundColor: t.primary, foregroundColor: t.bg),
             onPressed: () async {
               final messenger = ScaffoldMessenger.of(context);
+              final url = ctrl.text;
               Navigator.pop(ctx);
-              final res = await audio.syncPlaylist(ctrl.text);
+              final res = await audio.syncPlaylist(url);
+              if (!mounted) return;
               messenger.showSnackBar(
                 SnackBar(
                   content: Text(
@@ -359,5 +361,6 @@ class _PlaylistPanelState extends State<PlaylistPanel> {
         ],
       ),
     );
+    ctrl.dispose();
   }
 }

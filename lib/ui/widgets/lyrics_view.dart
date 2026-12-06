@@ -16,6 +16,7 @@ class LyricsView extends StatefulWidget {
 class _LyricsViewState extends State<LyricsView> {
   final ScrollController _scrollCtrl = ScrollController();
   int _lastActive = -1;
+  String? _lastTrackId;
   DateTime _lastManualScroll = DateTime.fromMillisecondsSinceEpoch(0);
 
   @override
@@ -46,6 +47,11 @@ class _LyricsViewState extends State<LyricsView> {
   Widget build(BuildContext context) {
     final t = AppThemeTokens.of(context);
     final audio = widget.audio;
+    final currentId = audio.currentTrack?.videoId;
+    if (currentId != _lastTrackId) {
+      _lastTrackId = currentId;
+      _lastActive = -1;
+    }
 
     return ValueListenableBuilder<Duration>(
       valueListenable: audio.positionNotifier,

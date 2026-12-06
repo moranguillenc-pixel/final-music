@@ -6,7 +6,7 @@ class TrackItem {
   final String thumbnailUrl;
   final int position;
   final String? localPath;
-  final double loudnessDb;
+  final double? loudnessDb;
 
   const TrackItem({
     required this.videoId,
@@ -16,7 +16,7 @@ class TrackItem {
     required this.thumbnailUrl,
     required this.position,
     this.localPath,
-    this.loudnessDb = 0.0,
+    this.loudnessDb,
   });
 
   bool get isDownloaded => localPath != null && localPath!.isNotEmpty;
@@ -72,7 +72,7 @@ class TrackItem {
             'https://i.ytimg.com/vi/${map['video_id']}/hqdefault.jpg',
         position: map['position'] as int? ?? 0,
         localPath: map['local_path'] as String?,
-        loudnessDb: (map['loudness_db'] as num?)?.toDouble() ?? 0.0,
+        loudnessDb: (map['loudness_db'] as num?)?.toDouble(),
       );
 }
 

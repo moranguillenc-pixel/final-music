@@ -1,13 +1,13 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:math' as math;
 import 'dart:math';
 
-import 'package:flutter/foundation.dart';
-import 'package:media_kit/media_kit.dart';
+import 'package:audio_session/audio_session.dart';
+import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/track_item.dart';
+import 'audio_engine.dart';
 import 'cloud_sync_service.dart';
 import 'database_service.dart';
 import 'lyrics_service.dart';
@@ -41,14 +41,14 @@ const List<EqPreset> defaultEqPresets = [
   EqPreset('Rock / Anime', [4, 3, 1, -1, 0, 2, 4, 5, 4, 3]),
 ];
 
-class AudioController extends ChangeNotifier {
+class AudioController extends ChangeNotifier with WidgetsBindingObserver {
   final DatabaseService db;
   final YoutubeService yt;
   final LyricsService lyricsService;
   final SettingsController settings;
   final CarlitosAudioHandler? mediaHandler;
   final CloudSyncService cloudSync = CloudSyncService();
-  late final Player player;
+  late final AudioEngine engine;
 
   List<TrackItem> allTracks = [];
   List<TrackItem> displayTracks = [];
@@ -94,8 +94,13 @@ class AudioController extends ChangeNotifier {
   Duration _lastKnownPos = Duration.zero;
   bool _isRecoveringEof = false;
   bool _restoredLocalQueue = false;
-  double _currentLoudnessDb = 0.0;
-  bool _lavfiAlimiterSupported = true;
+  double? _currentLoudnessDb;
+  int _playRequestId = 0;
+  bool _appInForeground = true;
+  bool _pausedByInterruption = false;
+  List<WrappedSongStat> cachedRecent = [];
+  List<WrappedSongStat> cachedTop = [];
+  bool _statsLoaded = false;
 
   final List<StreamSubscription<dynamic>> _subs = [];
 
@@ -106,15 +111,30 @@ class AudioController extends ChangeNotifier {
     required this.settings,
     this.mediaHandler,
   }) {
-    player = Player(
-      configuration: const PlayerConfiguration(
-        osc: false,
-        title: 'The Final Music',
-      ),
-    );
+    engine = AudioEngine.create();
     _bindPlayerStreams();
     _bindMediaHandler();
     _startListenTracker();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _appInForeground = state == AppLifecycleState.resumed;
+  }
+
+  Future<void> refreshHomeStats({bool force = false}) async {
+    if (_statsLoaded && !force) return;
+    try {
+      final rec = await db.getRecentTracks(limit: 8);
+      final wr = await db.getWrappedStats();
+      cachedRecent = rec;
+      cachedTop = wr.topSongs;
+      _statsLoaded = true;
+      notifyListeners();
+    } catch (e) {
+      debugPrint('[CARLITOS_ERR] refreshHomeStats: $e');
+    }
   }
 
   void _startListenTracker() {
@@ -135,7 +155,7 @@ class AudioController extends ChangeNotifier {
       }
     });
     _syncPollTimer = Timer.periodic(const Duration(seconds: 10), (_) {
-      if (!isPlaying) {
+      if (!isPlaying && _appInForeground) {
         unawaited(checkRemoteHandoff());
       }
     });
@@ -148,7 +168,9 @@ class AudioController extends ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('last_video_id', t.videoId);
       await prefs.setInt('last_position_ms', position.inMilliseconds);
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[CARLITOS_ERR] _saveLocalPlaybackState: $e');
+    }
   }
 
   Future<void> _saveLocalQueueIds() async {
@@ -159,7 +181,9 @@ class AudioController extends ChangeNotifier {
         'last_queue_ids',
         queue.map((item) => item.videoId).toList(),
       );
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[CARLITOS_ERR] _saveLocalQueueIds: $e');
+    }
   }
 
   Future<void> checkRemoteHandoff() async {
@@ -241,8 +265,8 @@ class AudioController extends ChangeNotifier {
   void _bindMediaHandler() {
     final h = mediaHandler;
     if (h == null) return;
-    h.onPlay = () => player.play();
-    h.onPause = () => player.pause();
+    h.onPlay = () => engine.play();
+    h.onPause = () => engine.pause();
     h.onNext = next;
     h.onPrevious = previous;
     h.onSeek = seek;
@@ -261,7 +285,8 @@ class AudioController extends ChangeNotifier {
   }
 
   void _bindPlayerStreams() {
-    _subs.add(player.stream.playing.listen((v) {
+    _subs.add(engine.playingStream.listen((v) {
+      if (isPlaying == v) return;
       isPlaying = v;
       mediaHandler?.syncState(
         isPlaying: isPlaying,
@@ -271,7 +296,8 @@ class AudioController extends ChangeNotifier {
       );
       notifyListeners();
     }));
-    _subs.add(player.stream.buffering.listen((v) {
+    _subs.add(engine.bufferingStream.listen((v) {
+      if (isBuffering == v) return;
       isBuffering = v;
       mediaHandler?.syncState(
         isPlaying: isPlaying,
@@ -281,11 +307,11 @@ class AudioController extends ChangeNotifier {
       );
       notifyListeners();
     }));
-    _subs.add(player.stream.position.listen((v) {
+    _subs.add(engine.positionStream.listen((v) {
       if (v > Duration.zero) _lastKnownPos = v;
       positionNotifier.value = v;
     }));
-    _subs.add(player.stream.duration.listen((v) {
+    _subs.add(engine.durationStream.listen((v) {
       duration = v;
       final t = currentTrack;
       if (t != null && v > Duration.zero) {
@@ -293,7 +319,7 @@ class AudioController extends ChangeNotifier {
       }
       notifyListeners();
     }));
-    _subs.add(player.stream.completed.listen((completed) {
+    _subs.add(engine.completedStream.listen((completed) {
       if (!completed) return;
       final t = currentTrack;
       final prematureEof = t != null &&
@@ -306,21 +332,7 @@ class AudioController extends ChangeNotifier {
       }
       next();
     }));
-    _subs.add(player.stream.log.listen((log) {
-      final msg = '${log.prefix}: ${log.text}';
-      if (msg.contains('alimiter') || msg.contains('dynaudnorm') || msg.contains('lavfi') || log.level == 'error') {
-        debugPrint('[CARLITOS_MPV] (${log.level}) $msg');
-        if ((msg.contains('alimiter') || msg.contains('lavfi')) &&
-            (log.level == 'error' || msg.contains('No such filter') || msg.contains('Error'))) {
-          if (_lavfiAlimiterSupported) {
-            _lavfiAlimiterSupported = false;
-            debugPrint('[CARLITOS_AUDIO] alimiter unavailable on this build -> clamping volume <= 100.0');
-            unawaited(_applyAudioFilters());
-          }
-        }
-      }
-    }));
-    _subs.add(player.stream.error.listen((err) {
+    _subs.add(engine.errorStream.listen((err) {
       if (err.isNotEmpty) {
         final t = currentTrack;
         if (t != null && _retriedVideoId != t.videoId) {
@@ -336,6 +348,7 @@ class AudioController extends ChangeNotifier {
   }
 
   Future<void> _recoverAtPosition(TrackItem track, Duration resumeAt) async {
+    final reqId = ++_playRequestId;
     _isRecoveringEof = true;
     try {
       isBuffering = true;
@@ -344,48 +357,108 @@ class AudioController extends ChangeNotifier {
       final stream = await yt.getAudioStream(
         track.videoId,
         forceRefresh: true,
-        preferAacOrHls: true,
+        preferAacOrHls: false,
+        useAltClient: true,
       );
+      if (reqId != _playRequestId) return;
       activeCodec = stream.codec;
       _currentLoudnessDb = stream.loudnessDb;
-      await player.open(Media(stream.url, httpHeaders: stream.headers), play: true);
       await _applyAudioFilters();
+      try {
+        await engine.open(stream.url, headers: stream.headers, play: true);
+      } catch (openErr) {
+        debugPrint('[CARLITOS_ERR] fallback stream open failed, trying local cache: $openErr');
+        await yt.preloadAudioFile(track.videoId);
+        if (reqId != _playRequestId) return;
+        final cachedPath = yt.getPreloadedPath(track.videoId);
+        if (cachedPath == null) rethrow;
+        activeCodec = 'CACHED AUDIO';
+        await engine.open(cachedPath, isLocal: true, play: true);
+      }
+      if (reqId != _playRequestId) return;
       if (resumeAt > Duration.zero) {
         await Future.delayed(const Duration(milliseconds: 350));
-        await player.seek(resumeAt);
+        if (reqId != _playRequestId) return;
+        await engine.seek(resumeAt);
       }
-    } catch (_) {
-      // If recovery fails, advance cleanly rather than getting stuck
-      await next();
+    } catch (e) {
+      debugPrint('[CARLITOS_ERR] _recoverAtPosition failed: $e');
+      if (reqId == _playRequestId) {
+        await next();
+      }
     } finally {
       _isRecoveringEof = false;
     }
   }
 
   Future<void> _retryWithFallback(TrackItem track) async {
+    final reqId = ++_playRequestId;
     final resumeAt = _lastKnownPos;
     try {
+      if (track.isDownloaded) {
+        try {
+          final f = File(track.localPath!);
+          if (await f.exists()) await f.delete();
+        } catch (e) {
+          debugPrint('[CARLITOS_ERR] cleanup corrupt offline file: $e');
+        }
+        await db.updateLocalPath(track.videoId, null);
+        _updateTrackInLists(track.videoId, (t) => TrackItem(
+          videoId: t.videoId,
+          title: t.title,
+          artist: t.artist,
+          durationSeconds: t.durationSeconds,
+          thumbnailUrl: t.thumbnailUrl,
+          position: t.position,
+          localPath: null,
+          loudnessDb: t.loudnessDb,
+        ));
+      }
       isBuffering = true;
       lastError = null;
       notifyListeners();
       final stream = await yt.getAudioStream(
         track.videoId,
         forceRefresh: true,
-        preferAacOrHls: true,
+        preferAacOrHls: false,
+        useAltClient: true,
       );
+      if (reqId != _playRequestId) return;
       activeCodec = stream.codec;
       _currentLoudnessDb = stream.loudnessDb;
-      await player.open(Media(stream.url, httpHeaders: stream.headers), play: true);
       await _applyAudioFilters();
+      try {
+        await engine.open(stream.url, headers: stream.headers, play: true);
+      } catch (openErr) {
+        debugPrint('[CARLITOS_ERR] fallback stream open failed, trying local cache: $openErr');
+        await yt.preloadAudioFile(track.videoId);
+        if (reqId != _playRequestId) return;
+        final cachedPath = yt.getPreloadedPath(track.videoId);
+        if (cachedPath == null) rethrow;
+        activeCodec = 'CACHED AUDIO';
+        await engine.open(cachedPath, isLocal: true, play: true);
+      }
+      if (reqId != _playRequestId) return;
       if (resumeAt > const Duration(seconds: 2)) {
         await Future.delayed(const Duration(milliseconds: 350));
-        await player.seek(resumeAt);
+        if (reqId != _playRequestId) return;
+        await engine.seek(resumeAt);
       }
     } catch (e) {
+      if (reqId != _playRequestId) return;
       lastError = 'No se pudo reproducir: $e';
       isBuffering = false;
       notifyListeners();
     }
+  }
+
+  void _updateTrackInLists(String videoId, TrackItem Function(TrackItem) updater) {
+    final aIdx = allTracks.indexWhere((t) => t.videoId == videoId);
+    if (aIdx >= 0) allTracks[aIdx] = updater(allTracks[aIdx]);
+    final dIdx = displayTracks.indexWhere((t) => t.videoId == videoId);
+    if (dIdx >= 0) displayTracks[dIdx] = updater(displayTracks[dIdx]);
+    final qIdx = queue.indexWhere((t) => t.videoId == videoId);
+    if (qIdx >= 0) queue[qIdx] = updater(queue[qIdx]);
   }
 
   Future<void> init() async {
@@ -434,27 +507,54 @@ class AudioController extends ChangeNotifier {
 
     isLoadingLibrary = false;
     notifyListeners();
-    await _configureMpvReconnect();
+    await _configureAudioSession();
+    await engine.configure();
     await _applyAudioFilters();
+    unawaited(refreshHomeStats());
     unawaited(checkRemoteHandoff());
     unawaited(_pullCloudPlaylistOrder());
   }
 
-  Future<void> _configureMpvReconnect() async {
-    final native = player.platform;
-    if (native is! NativePlayer) return;
+  Future<void> _configureAudioSession() async {
+    if (!Platform.isAndroid && !Platform.isIOS) return;
     try {
-      await native.setProperty('cache', 'yes');
-      await native.setProperty('demuxer-max-bytes', '32MiB');
-      await native.setProperty('demuxer-readahead-secs', '30');
-      await native.setProperty('network-timeout', '20');
-      await native.setProperty('volume-max', '150');
-      await native.setProperty('audio-resample-cutoff', '0.96');
-      await native.setProperty(
-        'stream-lavf-o',
-        'reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_on_http_error=4xx,5xx,reconnect_delay_max=5',
-      );
-    } catch (_) {}
+      final session = await AudioSession.instance;
+      await session.configure(const AudioSessionConfiguration.music());
+      _subs.add(session.becomingNoisyEventStream.listen((_) {
+        if (isPlaying) {
+          debugPrint('[CARLITOS_AUDIO] becomingNoisy -> pausing playback');
+          unawaited(engine.pause());
+        }
+      }));
+      _subs.add(session.interruptionEventStream.listen((event) {
+        if (event.begin) {
+          switch (event.type) {
+            case AudioInterruptionType.duck:
+              unawaited(engine.setVolumePercent(30.0));
+            case AudioInterruptionType.pause:
+            case AudioInterruptionType.unknown:
+              if (isPlaying) {
+                _pausedByInterruption = true;
+                unawaited(engine.pause());
+              }
+          }
+        } else {
+          switch (event.type) {
+            case AudioInterruptionType.duck:
+              unawaited(_applyAudioFilters());
+            case AudioInterruptionType.pause:
+              if (_pausedByInterruption) {
+                _pausedByInterruption = false;
+                unawaited(engine.play());
+              }
+            case AudioInterruptionType.unknown:
+              _pausedByInterruption = false;
+          }
+        }
+      }));
+    } catch (e) {
+      debugPrint('[CARLITOS_ERR] _configureAudioSession: $e');
+    }
   }
 
   Future<void> _pullCloudPlaylistOrder() async {
@@ -565,6 +665,7 @@ class AudioController extends ChangeNotifier {
 
   Future<void> playAt(int index) async {
     if (index < 0 || index >= queue.length) return;
+    final reqId = ++_playRequestId;
     unawaited(_flushListeningSession());
     currentIndex = index;
     final track = queue[index];
@@ -582,37 +683,53 @@ class AudioController extends ChangeNotifier {
     notifyListeners();
 
     try {
-      Media media;
+      String sourceUri;
+      Map<String, String>? headers;
+      bool isLocal = false;
       final preloaded = yt.getPreloadedPath(track.videoId);
       if (track.isDownloaded && await File(track.localPath!).exists()) {
-        media = Media(track.localPath!);
+        if (reqId != _playRequestId) return;
+        sourceUri = track.localPath!;
+        isLocal = true;
         activeCodec = 'OFFLINE';
         _currentLoudnessDb = track.loudnessDb;
       } else if (preloaded != null) {
-        media = Media(preloaded);
+        sourceUri = preloaded;
+        isLocal = true;
         activeCodec = 'INSTANT OPUS';
         _currentLoudnessDb = track.loudnessDb;
       } else {
-        final stream = await yt.getAudioStream(track.videoId);
-        media = Media(stream.url, httpHeaders: stream.headers);
+        final stream = await yt.getAudioStream(
+          track.videoId,
+          preferAacOrHls: Platform.isAndroid,
+        );
+        if (reqId != _playRequestId) return;
+        sourceUri = stream.url;
+        headers = stream.headers;
         activeCodec = stream.codec;
         _currentLoudnessDb = stream.loudnessDb;
-        if ((stream.loudnessDb - track.loudnessDb).abs() > 0.05) {
-          unawaited(db.updateLoudnessDb(track.videoId, stream.loudnessDb));
+        if (stream.loudnessDb != null &&
+            (track.loudnessDb == null || (stream.loudnessDb! - track.loudnessDb!).abs() > 0.05)) {
+          unawaited(db.updateLoudnessDb(track.videoId, stream.loudnessDb!));
+          _updateTrackInLists(track.videoId, (t) => t.copyWith(loudnessDb: stream.loudnessDb));
         }
         if (track.artist.isEmpty && stream.author.isNotEmpty) {
           final updated = track.copyWith(artist: stream.author);
-          queue[index] = updated;
+          _updateTrackInLists(track.videoId, (t) => t.copyWith(artist: stream.author));
           mediaHandler?.syncTrack(updated, Duration(seconds: updated.durationSeconds));
         }
       }
 
-      await player.open(media, play: true);
-      _hasOpenedCurrent = true;
+      if (reqId != _playRequestId) return;
+      // Apply volume & enhancer BEFORE opening the new track so previous volume never bleeds in
       await _applyAudioFilters();
+      await engine.open(sourceUri, headers: headers, isLocal: isLocal, play: true);
+      if (reqId != _playRequestId) return;
+      _hasOpenedCurrent = true;
       unawaited(_saveLocalPlaybackState());
+      final activeTrack = currentTrack ?? track;
       unawaited(cloudSync.pushPlaybackState(
-        track: queue[index],
+        track: activeTrack,
         position: Duration.zero,
         isPlaying: true,
       ));
@@ -623,19 +740,25 @@ class AudioController extends ChangeNotifier {
 
       // Preload next track audio file into temp cache for <0.1s skip!
       if (settings.preloadNextTrack && !settings.dataSaver) {
-        if (index + 1 < queue.length) {
-          unawaited(yt.preloadAudioFile(queue[index + 1].videoId));
+        if (currentIndex + 1 < queue.length) {
+          unawaited(yt.preloadAudioFile(queue[currentIndex + 1].videoId));
         }
-        if (index + 2 < queue.length) {
-          unawaited(yt.prefetch(queue[index + 2].videoId));
+        if (currentIndex + 2 < queue.length) {
+          unawaited(yt.prefetch(queue[currentIndex + 2].videoId));
         }
       }
       if (settings.autoTranslateLyrics) {
         showSpanishTranslation = true;
       }
-      unawaited(_loadLyricsFor(queue[index]));
+      unawaited(_loadLyricsFor(activeTrack));
     } catch (e) {
+      if (reqId != _playRequestId) return;
       debugPrint('Playback error for ${track.title}: $e');
+      if (_retriedVideoId != track.videoId) {
+        _retriedVideoId = track.videoId;
+        unawaited(_retryWithFallback(track));
+        return;
+      }
       lastError = 'No se pudo reproducir: $e';
       isBuffering = false;
       notifyListeners();
@@ -653,7 +776,7 @@ class AudioController extends ChangeNotifier {
       }
       return;
     }
-    await player.playOrPause();
+    await engine.playOrPause();
     unawaited(_saveLocalPlaybackState());
   }
 
@@ -665,13 +788,13 @@ class AudioController extends ChangeNotifier {
 
   Future<void> previous() async {
     if (position.inSeconds > 3) {
-      await player.seek(Duration.zero);
+      await engine.seek(Duration.zero);
     } else if (currentIndex > 0) {
       await playAt(currentIndex - 1);
     }
   }
 
-  Future<void> seek(Duration target) => player.seek(target);
+  Future<void> seek(Duration target) => engine.seek(target);
 
   /// Real shuffle of the visible playlist & queue (keeps currently playing track at index 0)
   void shuffleQueue() {
@@ -704,10 +827,14 @@ class AudioController extends ChangeNotifier {
   }
 
   void reorderQueue(int oldUpNextIndex, int newUpNextIndex) {
+    if (queue.length < 2) return;
     final base = currentIndex + 1;
     final oldIdx = base + oldUpNextIndex;
     var newIdx = base + newUpNextIndex;
     if (newIdx > oldIdx) newIdx -= 1;
+    if (oldIdx < 0 || oldIdx >= queue.length) return;
+    newIdx = newIdx.clamp(0, queue.length - 1);
+    if (oldIdx == newIdx) return;
     final item = queue.removeAt(oldIdx);
     queue.insert(newIdx, item);
     displayTracks = List.of(queue);
@@ -763,62 +890,12 @@ class AudioController extends ChangeNotifier {
   Future<void> refreshAudioFilters() => _applyAudioFilters();
 
   Future<void> _applyAudioFilters() async {
-    final native = player.platform;
-    if (native is! NativePlayer) return;
-
-    final isDynamic =
-        normalizeLoudness && settings.normalizationMode == NormalizationMode.dynamic;
-
-    final filters = <String>[];
-    if (isDynamic && _lavfiAlimiterSupported) {
-      filters.add('dynaudnorm=f=250:g=21:p=0.92:m=6:s=12');
-    }
-    if (eqEnabled) {
-      const freqs = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
-      for (var i = 0; i < 10; i++) {
-        final g = eqGains[i];
-        if (g.abs() >= 0.2) {
-          filters.add('equalizer=f=${freqs[i]}:t=o:w=1.0:g=${g.toStringAsFixed(1)}');
-        }
-      }
-    }
-    if (normalizeLoudness && _lavfiAlimiterSupported) {
-      // Peak limiter must always be last in the af chain (after EQ)
-      filters.add('alimiter=limit=0.95:attack=5:release=50');
-    }
-
-    try {
-      await native.setProperty('af', filters.join(','));
-    } catch (e) {
-      debugPrint('[CARLITOS_AUDIO] af property failed ($e)');
-      _lavfiAlimiterSupported = false;
-    }
-
-    double targetVolume = 100.0;
-    if (normalizeLoudness) {
-      if (isDynamic && _lavfiAlimiterSupported) {
-        // Dynamic mode uses dynaudnorm + alimiter; keep setVolume at 100 to avoid double scaling
-        targetVolume = 100.0;
-      } else {
-        // Faithful mode (Option A): expanded -8 dB .. +8 dB range
-        final clampedDb = _currentLoudnessDb.clamp(-8.0, 8.0);
-        final rawVol = 100.0 * math.pow(10.0, -clampedDb / 20.0);
-        // Safety rule: if alimiter failed/unavailable on Android, NEVER exceed 100.0
-        final maxVol = (Platform.isAndroid && !_lavfiAlimiterSupported) ? 100.0 : 150.0;
-        targetVolume = rawVol.clamp(40.0, maxVol).toDouble();
-      }
-    }
-
-    try {
-      await player.setVolume(targetVolume);
-    } catch (_) {}
-
-    debugPrint(
-      '[CARLITOS_AUDIO] mode=${settings.normalizationMode.name} '
-      'alimiterSupported=$_lavfiAlimiterSupported '
-      'loudnessDb=${_currentLoudnessDb.toStringAsFixed(2)} '
-      'vol=${targetVolume.toStringAsFixed(1)} '
-      'af="${filters.join(',')}"',
+    await engine.applyAudioProcessing(
+      normalize: normalizeLoudness,
+      mode: settings.normalizationMode,
+      loudnessDb: _currentLoudnessDb,
+      eqEnabled: eqEnabled,
+      eqGains: eqGains,
     );
   }
 
@@ -826,7 +903,11 @@ class AudioController extends ChangeNotifier {
     isLoadingLyrics = true;
     notifyListeners();
     try {
-      final loaded = await lyricsService.fetchLyrics(track);
+      final durSec = duration.inSeconds > 0 ? duration.inSeconds : track.durationSeconds;
+      final loaded = await lyricsService.fetchLyrics(
+        track,
+        actualDurationSec: durSec,
+      );
       if (currentTrack?.videoId != track.videoId) return;
       // Show original lyrics IMMEDIATELY without waiting for translation
       lyrics = loaded;
@@ -837,16 +918,17 @@ class AudioController extends ChangeNotifier {
         isTranslatingLyrics = true;
         notifyListeners();
         final translated = await lyricsService.translateToSpanish(track, loaded);
-        if (currentTrack?.videoId == track.videoId) {
-          lyrics = translated;
-        }
+        if (currentTrack?.videoId != track.videoId) return;
+        lyrics = translated;
       }
-    } catch (_) {
-      // Ignore lyrics fetch errors
+    } catch (e) {
+      debugPrint('[CARLITOS_LYRICS] _loadLyricsFor error: $e');
     } finally {
-      isLoadingLyrics = false;
-      isTranslatingLyrics = false;
-      notifyListeners();
+      if (currentTrack?.videoId == track.videoId) {
+        isLoadingLyrics = false;
+        isTranslatingLyrics = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -876,15 +958,9 @@ class AudioController extends ChangeNotifier {
     try {
       final path = await yt.downloadForOffline(track);
       await db.updateLocalPath(track.videoId, path);
-      allTracks = allTracks
-          .map((t) => t.videoId == track.videoId ? t.copyWith(localPath: path) : t)
-          .toList();
-      displayTracks = displayTracks
-          .map((t) => t.videoId == track.videoId ? t.copyWith(localPath: path) : t)
-          .toList();
-      queue = queue
-          .map((t) => t.videoId == track.videoId ? t.copyWith(localPath: path) : t)
-          .toList();
+      _updateTrackInLists(track.videoId, (t) => t.copyWith(localPath: path));
+    } catch (e) {
+      debugPrint('[CARLITOS_ERR] downloadTrackOffline(${track.videoId}): $e');
     } finally {
       downloadingIds.remove(track.videoId);
       notifyListeners();
@@ -894,8 +970,8 @@ class AudioController extends ChangeNotifier {
   Future<void> downloadNextForTravel({int count = 25}) async {
     final start = max(0, currentIndex);
     final end = min(queue.length, start + count);
-    for (var i = start; i < end; i++) {
-      final t = queue[i];
+    final targets = queue.sublist(start, end);
+    for (final t in targets) {
       if (!t.isDownloaded) {
         await downloadTrackOffline(t);
       }
@@ -904,15 +980,17 @@ class AudioController extends ChangeNotifier {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _listenTimer?.cancel();
     _syncPollTimer?.cancel();
     unawaited(_flushListeningSession());
     cloudSync.dispose();
+    yt.dispose();
     positionNotifier.dispose();
     for (final s in _subs) {
       s.cancel();
     }
-    player.dispose();
+    unawaited(engine.dispose());
     super.dispose();
   }
 }

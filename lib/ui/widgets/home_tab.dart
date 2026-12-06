@@ -44,25 +44,13 @@ class HomeTab extends StatefulWidget {
 }
 
 class _HomeTabState extends State<HomeTab> {
-  List<WrappedSongStat> _recent = [];
-  List<WrappedSongStat> _top = [];
-
   @override
   void initState() {
     super.initState();
-    _loadStats();
+    widget.audio.refreshHomeStats();
   }
 
-  Future<void> _loadStats() async {
-    final rec = await widget.audio.db.getRecentTracks(limit: 8);
-    final wr = await widget.audio.db.getWrappedStats();
-    if (mounted) {
-      setState(() {
-        _recent = rec;
-        _top = wr.topSongs;
-      });
-    }
-  }
+  Future<void> _loadStats() => widget.audio.refreshHomeStats(force: true);
 
   @override
   Widget build(BuildContext context) {
@@ -131,18 +119,30 @@ class _HomeTabState extends State<HomeTab> {
             delayMs: 110,
             child: _buildQuickAccessSection(t, quickItems),
           ),
-          if (_recent.isNotEmpty) ...[
-            const SizedBox(height: 24),
-            _sectionHeader(t, 'ESCUCHADAS RECIENTEMENTE', 'HISTORIAL'),
-            const SizedBox(height: 10),
-            _buildTrackCarousel(t, audio, _recent),
-          ],
-          if (_top.isNotEmpty) ...[
-            const SizedBox(height: 24),
-            _sectionHeader(t, 'TUS MÁS ESCUCHADAS', 'TOP REAL'),
-            const SizedBox(height: 10),
-            _buildTrackCarousel(t, audio, _top),
-          ],
+          AnimatedBuilder(
+            animation: audio,
+            builder: (_, _) {
+              final rec = audio.cachedRecent;
+              final tp = audio.cachedTop;
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (rec.isNotEmpty) ...[
+                    const SizedBox(height: 24),
+                    _sectionHeader(t, 'ESCUCHADAS RECIENTEMENTE', 'HISTORIAL'),
+                    const SizedBox(height: 10),
+                    _buildTrackCarousel(t, audio, rec),
+                  ],
+                  if (tp.isNotEmpty) ...[
+                    const SizedBox(height: 24),
+                    _sectionHeader(t, 'TUS MÁS ESCUCHADAS', 'TOP REAL'),
+                    const SizedBox(height: 10),
+                    _buildTrackCarousel(t, audio, tp),
+                  ],
+                ],
+              );
+            },
+          ),
         ],
       ),
     );

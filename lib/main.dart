@@ -15,7 +15,9 @@ import 'ui/home_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  MediaKit.ensureInitialized();
+  if (!Platform.isAndroid) {
+    MediaKit.ensureInitialized();
+  }
 
   CarlitosAudioHandler? mediaHandler;
   if (Platform.isAndroid) {
@@ -24,8 +26,8 @@ Future<void> main() async {
       config: const AudioServiceConfig(
         androidNotificationChannelId: 'com.carlitos.music.channel.audio',
         androidNotificationChannelName: 'The Final Music',
-        androidNotificationOngoing: true,
-        androidStopForegroundOnPause: true,
+        androidNotificationOngoing: false,
+        androidStopForegroundOnPause: false,
       ),
     );
   }

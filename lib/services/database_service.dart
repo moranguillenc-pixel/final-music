@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -22,7 +23,7 @@ class DatabaseService {
     final dbPath = p.join(dir.path, 'carlitos_music.db');
     _db = await openDatabase(
       dbPath,
-      version: 3,
+      version: 4,
       onCreate: (database, version) async {
         await database.execute('''
           CREATE TABLE tracks (
@@ -34,7 +35,7 @@ class DatabaseService {
             thumbnail_url TEXT NOT NULL,
             position INTEGER NOT NULL,
             local_path TEXT,
-            loudness_db REAL NOT NULL DEFAULT 0.0,
+            loudness_db REAL,
             PRIMARY KEY (playlist_id, position)
           )
         ''');
@@ -57,9 +58,32 @@ class DatabaseService {
         if (oldVersion < 3) {
           try {
             await database.execute(
-              'ALTER TABLE tracks ADD COLUMN loudness_db REAL NOT NULL DEFAULT 0.0',
+              'ALTER TABLE tracks ADD COLUMN loudness_db REAL',
             );
-          } catch (_) {}
+          } catch (e) {
+            debugPrint('[CARLITOS_DB] loudness_db migration note: $e');
+          }
+        }
+        if (oldVersion < 4) {
+          try {
+            await database.execute(
+              'UPDATE tracks SET loudness_db = NULL WHERE loudness_db = 0.0',
+            );
+          } catch (e) {
+            debugPrint('[CARLITOS_DB] v4 loudness_db reset note: $e');
+          }
+        }
+      },
+      onOpen: (database) async {
+        try {
+          await database.execute(
+            'CREATE INDEX IF NOT EXISTS idx_history_video ON listening_history (video_id)',
+          );
+          await database.execute(
+            'CREATE INDEX IF NOT EXISTS idx_history_played_at ON listening_history (played_at DESC)',
+          );
+        } catch (e) {
+          debugPrint('[CARLITOS_DB] index creation note: $e');
         }
       },
     );
@@ -162,8 +186,8 @@ class DatabaseService {
         );
       }
       await batch.commit(noResult: true);
-    } catch (_) {
-      // Seed optional if asset missing
+    } catch (e) {
+      debugPrint('[CARLITOS_DB] _seedDefaultPlaylist failed: $e');
     }
   }
 
