@@ -345,10 +345,199 @@ class SettingsScreen extends StatelessWidget {
                 ],
               ),
             ),
+
+            const SizedBox(height: 22),
+
+            // Section: Cuenta YouTube Music (OAuth)
+            _sectionHeader(t, 'CUENTA YOUTUBE MUSIC (OAuth)'),
+            const SizedBox(height: 8),
+            _card(
+              t,
+              child: Column(
+                children: [
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(
+                      audio.ytAuth.isSignedIn
+                          ? Icons.verified_user_rounded
+                          : Icons.account_circle_outlined,
+                      color: audio.ytAuth.isSignedIn ? t.secondary : t.textMuted,
+                    ),
+                    title: Text(
+                      audio.ytAuth.isSignedIn
+                          ? 'Cuenta Google conectada'
+                          : 'Sin sesión en YouTube Music',
+                      style: t.bodyFont(TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: t.textPrimary,
+                      )),
+                    ),
+                    subtitle: Text(
+                      audio.ytAuth.isSignedIn
+                          ? (audio.ytAuth.userEmail ??
+                              'Listo para agregar canciones a tu playlist')
+                          : audio.ytAuth.needsDesktopClientConfig
+                              ? 'Falta configurar Client ID / Secret de escritorio'
+                              : 'Permite agregar canciones directo desde el buscador',
+                      style: t.bodyFont(TextStyle(fontSize: 12, color: t.textMuted)),
+                    ),
+                    trailing: audio.ytAuth.isSignedIn
+                        ? TextButton(
+                            onPressed: () async {
+                              await audio.ytAuth.signOut();
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(content: Text('Sesión de Google cerrada')),
+                                );
+                              }
+                            },
+                            child: Text('Desconectar', style: TextStyle(color: t.textMuted)),
+                          )
+                        : FilledButton(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: t.primary,
+                              foregroundColor: t.bg,
+                            ),
+                            onPressed: () async {
+                              if (audio.ytAuth.needsDesktopClientConfig) {
+                                await _showDesktopOAuthDialog(context, audio, t);
+                                return;
+                              }
+                              try {
+                                final ok = await audio.ytAuth.signIn();
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        ok
+                                            ? 'Conectado con Google correctamente'
+                                            : 'Inicio de sesión cancelado',
+                                      ),
+                                    ),
+                                  );
+                                }
+                              } catch (e) {
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(content: Text('Error OAuth: $e')),
+                                  );
+                                }
+                              }
+                            },
+                            child: const Text('Conectar'),
+                          ),
+                  ),
+                  if (Theme.of(context).platform == TargetPlatform.linux ||
+                      audio.ytAuth.needsDesktopClientConfig) ...[
+                    Divider(color: t.border, height: 1),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.vpn_key_rounded, color: t.primary),
+                      title: Text(
+                        'Credenciales OAuth Desktop (Linux)',
+                        style: t.bodyFont(TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: t.textPrimary,
+                        )),
+                      ),
+                      subtitle: Text(
+                        audio.ytAuth.needsDesktopClientConfig
+                            ? 'No configuradas (se guardan en archivo local chmod 600)'
+                            : 'Configuradas localmente (${audio.ytAuth.desktopClientId.length > 14 ? '${audio.ytAuth.desktopClientId.substring(0, 14)}...' : audio.ytAuth.desktopClientId})',
+                        style: t.bodyFont(TextStyle(fontSize: 12, color: t.textMuted)),
+                      ),
+                      trailing: TextButton(
+                        onPressed: () => _showDesktopOAuthDialog(context, audio, t),
+                        child: Text('Configurar', style: TextStyle(color: t.primary)),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
           ],
         );
       },
     );
+  }
+
+  Future<void> _showDesktopOAuthDialog(
+    BuildContext context,
+    AudioController audio,
+    AppThemeTokens t,
+  ) async {
+    final idCtrl = TextEditingController(text: audio.ytAuth.desktopClientId);
+    final secretCtrl = TextEditingController(text: audio.ytAuth.desktopClientSecret);
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: t.surface,
+        title: Text(
+          'OAuth Desktop (CachyOS)',
+          style: t.headingFont(TextStyle(color: t.textPrimary, fontSize: 18)),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Se guardarán solo en tu máquina (~/.local/share/.../yt_oauth.json con permisos 600), nunca en el código.',
+              style: t.bodyFont(TextStyle(fontSize: 12, color: t.textMuted)),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: idCtrl,
+              style: t.bodyFont(TextStyle(fontSize: 13, color: t.textPrimary)),
+              decoration: InputDecoration(
+                labelText: 'Desktop Client ID',
+                labelStyle: TextStyle(color: t.textMuted, fontSize: 12),
+              ),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: secretCtrl,
+              obscureText: true,
+              style: t.bodyFont(TextStyle(fontSize: 13, color: t.textPrimary)),
+              decoration: InputDecoration(
+                labelText: 'Desktop Client Secret',
+                labelStyle: TextStyle(color: t.textMuted, fontSize: 12),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text('Cancelar', style: TextStyle(color: t.textMuted)),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: t.primary, foregroundColor: t.bg),
+            onPressed: () async {
+              final cid = idCtrl.text.trim();
+              final csec = secretCtrl.text.trim();
+              if (cid.isEmpty || csec.isEmpty) return;
+              await audio.ytAuth.configureDesktopClient(
+                clientId: cid,
+                clientSecret: csec,
+              );
+              if (ctx.mounted) Navigator.pop(ctx);
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Credenciales OAuth Desktop guardadas (chmod 600)'),
+                  ),
+                );
+              }
+            },
+            child: const Text('Guardar'),
+          ),
+        ],
+      ),
+    );
+    idCtrl.dispose();
+    secretCtrl.dispose();
   }
 
   Widget _sectionHeader(AppThemeTokens t, String label) {

@@ -674,8 +674,173 @@ class YoutubeService {
     return input.trim();
   }
 
+  /// Free YouTube Music song search (0 Data API quota units) via InnerTube WEB_REMIX.
+  /// Also resolves direct YouTube/YTM URLs if pasted in the search bar.
+  Future<List<TrackItem>> searchMusicTracks(String rawQuery) async {
+    final q = rawQuery.trim();
+    if (q.isEmpty) return const [];
+
+    // Direct URL or 11-char videoId detection
+    final urlMatch = RegExp(r'(?:v=|youtu\.be/|shorts/)([a-zA-Z0-9_-]{11})').firstMatch(q);
+    final directId = urlMatch?.group(1) ??
+        (RegExp(r'^[a-zA-Z0-9_-]{11}$').hasMatch(q) ? q : null);
+    if (directId != null) {
+      try {
+        final oe = await _http
+            .get(Uri.parse(
+                'https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=$directId&format=json'))
+            .timeout(const Duration(seconds: 6));
+        if (oe.statusCode == 200) {
+          final m = jsonDecode(oe.body) as Map<String, dynamic>;
+          return [
+            TrackItem(
+              videoId: directId,
+              title: (m['title'] as String?) ?? 'YouTube Track',
+              artist: ((m['author_name'] as String?) ?? '')
+                  .replaceAll(RegExp(r'\s*-\s*Topic$', caseSensitive: false), ''),
+              durationSeconds: 0,
+              thumbnailUrl: 'https://i.ytimg.com/vi/$directId/hqdefault.jpg',
+              position: 0,
+            ),
+          ];
+        }
+      } catch (_) {}
+    }
+
+    final resp = await _http
+        .post(
+          Uri.parse('https://music.youtube.com/youtubei/v1/search?prettyPrint=false'),
+          headers: const {
+            'Content-Type': 'application/json',
+            'User-Agent': 'Mozilla/5.0',
+            'Origin': 'https://music.youtube.com',
+          },
+          body: jsonEncode({
+            'context': {
+              'client': {
+                'clientName': 'WEB_REMIX',
+                'clientVersion': '1.20250101.01.00',
+                'hl': 'es',
+              },
+            },
+            'query': q,
+            'params': 'EgWKAQIIAWoMEAMQBBAJEAoQBRAV',
+          }),
+        )
+        .timeout(const Duration(seconds: 8));
+
+    if (resp.statusCode != 200) {
+      throw Exception('Error buscando en YouTube Music (HTTP ${resp.statusCode})');
+    }
+
+    final data = jsonDecode(resp.body);
+    final results = <TrackItem>[];
+    final seen = <String>{};
+    _extractYtmSearchResults(data, results, seen);
+    return results;
+  }
+
+  void _extractYtmSearchResults(
+    dynamic node,
+    List<TrackItem> out,
+    Set<String> seen,
+  ) {
+    if (out.length >= 20) return;
+    if (node is Map) {
+      if (node.containsKey('musicResponsiveListItemRenderer')) {
+        final r = node['musicResponsiveListItemRenderer'] as Map?;
+        final vid = (r?['playlistItemData'] as Map?)?['videoId'] as String?;
+        final cols = r?['flexColumns'] as List?;
+        if (vid != null && _validIdRegex.hasMatch(vid) && !seen.contains(vid) && cols != null && cols.isNotEmpty) {
+          final titleRuns = ((cols[0] as Map)['musicResponsiveListItemFlexColumnRenderer'] as Map?)?['text']?['runs'] as List?;
+          final title = titleRuns?.map((e) => (e as Map)['text'] ?? '').join().trim() ?? '';
+          var artist = '';
+          var durSec = 0;
+          if (cols.length > 1) {
+            final subRuns = ((cols[1] as Map)['musicResponsiveListItemFlexColumnRenderer'] as Map?)?['text']?['runs'] as List?;
+            if (subRuns != null) {
+              final subText = subRuns.map((e) => (e as Map)['text'] ?? '').join();
+              final parts = subText.split('•').map((s) => s.trim()).toList();
+              if (parts.isNotEmpty) artist = parts.first;
+              if (parts.isNotEmpty) durSec = _parseDurationStr(parts.last);
+            }
+          }
+          if (title.isNotEmpty) {
+            seen.add(vid);
+            out.add(TrackItem(
+              videoId: vid,
+              title: title,
+              artist: artist,
+              durationSeconds: durSec,
+              thumbnailUrl: 'https://i.ytimg.com/vi/$vid/hqdefault.jpg',
+              position: out.length,
+            ));
+          }
+        }
+      }
+      for (final v in node.values) {
+        _extractYtmSearchResults(v, out, seen);
+      }
+    } else if (node is List) {
+      for (final v in node) {
+        _extractYtmSearchResults(v, out, seen);
+      }
+    }
+  }
+
+  int _parseDurationStr(String raw) {
+    final m = RegExp(r'^(\d+):(\d{2})(?::(\d{2}))?$').firstMatch(raw.trim());
+    if (m == null) return 0;
+    if (m.group(3) != null) {
+      return int.parse(m.group(1)!) * 3600 + int.parse(m.group(2)!) * 60 + int.parse(m.group(3)!);
+    }
+    return int.parse(m.group(1)!) * 60 + int.parse(m.group(2)!);
+  }
+
+  /// Inserts a video into the user's YouTube Music playlist via YouTube Data API v3 (50 quota units).
+  /// Throws [YoutubeApiUnauthorizedException] on 401 so caller refreshes/re-prompts auth cleanly.
+  Future<void> addVideoToPlaylist({
+    required String playlistId,
+    required String videoId,
+    required String accessToken,
+  }) async {
+    final safeId = _safeVideoId(videoId);
+    final resp = await _http
+        .post(
+          Uri.parse('https://www.googleapis.com/youtube/v3/playlistItems?part=snippet'),
+          headers: {
+            'Authorization': 'Bearer $accessToken',
+            'Content-Type': 'application/json',
+          },
+          body: jsonEncode({
+            'snippet': {
+              'playlistId': _extractPlaylistId(playlistId),
+              'resourceId': {
+                'kind': 'youtube#video',
+                'videoId': safeId,
+              },
+            },
+          }),
+        )
+        .timeout(const Duration(seconds: 12));
+
+    if (resp.statusCode == 401 ||
+        (resp.statusCode == 403 && resp.body.contains('invalid_token'))) {
+      throw const YoutubeApiUnauthorizedException();
+    }
+    if (resp.statusCode < 200 || resp.statusCode >= 300) {
+      throw Exception('YouTube Data API (${resp.statusCode}): ${resp.body}');
+    }
+  }
+
   void dispose() {
     _http.close();
     _yt.close();
   }
+}
+
+class YoutubeApiUnauthorizedException implements Exception {
+  const YoutubeApiUnauthorizedException();
+  @override
+  String toString() => 'Token de YouTube expirado o no autorizado (401)';
 }

@@ -13,6 +13,7 @@ import 'database_service.dart';
 import 'lyrics_service.dart';
 import 'media_session_handler.dart';
 import 'settings_controller.dart';
+import 'youtube_auth_service.dart';
 import 'youtube_service.dart';
 
 enum SortMode { newest, oldest, az, za, shuffled }
@@ -104,14 +105,18 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
 
   final List<StreamSubscription<dynamic>> _subs = [];
 
+  final YoutubeAuthProvider ytAuth;
+
   AudioController({
     required this.db,
     required this.yt,
     required this.lyricsService,
     required this.settings,
     this.mediaHandler,
-  }) {
+    YoutubeAuthProvider? ytAuth,
+  }) : ytAuth = ytAuth ?? YoutubeAuthProvider.create() {
     engine = AudioEngine.create();
+    this.ytAuth.addListener(notifyListeners);
     _bindPlayerStreams();
     _bindMediaHandler();
     _startListenTracker();
@@ -507,6 +512,7 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
 
     isLoadingLibrary = false;
     notifyListeners();
+    unawaited(ytAuth.init());
     await _configureAudioSession();
     await engine.configure();
     await _applyAudioFilters();
@@ -978,9 +984,84 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  Future<({bool added, bool alreadyExists, String? error})>
+      addTrackToYouTubePlaylist(
+    TrackItem track, {
+    String playlistId = DatabaseService.defaultPlaylistId,
+  }) async {
+    try {
+      // 1. Anti-duplicados local antes de gastar cuota de YouTube Data API.
+      final existsInMemory = allTracks.any((t) => t.videoId == track.videoId);
+      if (existsInMemory || await db.trackExists(playlistId, track.videoId)) {
+        return (added: false, alreadyExists: true, error: null);
+      }
+
+      // 2. Obtener token OAuth (interactivo si aún no hay sesión).
+      var token = await ytAuth.getAccessToken(allowInteractive: true);
+      try {
+        await yt.addVideoToPlaylist(
+          playlistId: playlistId,
+          videoId: track.videoId,
+          accessToken: token,
+        );
+      } on YoutubeApiUnauthorizedException {
+        // Sesión Testing de 7 días vencida o token revocado: limpiar y re-autenticar.
+        await ytAuth.invalidateAndClear(clearRefresh: true);
+        final reSignedIn = await ytAuth.signIn();
+        if (!reSignedIn) {
+          return (
+            added: false,
+            alreadyExists: false,
+            error: 'Sesión expirada. Vuelve a iniciar sesión con Google.',
+          );
+        }
+        token = await ytAuth.getAccessToken(allowInteractive: false);
+        await yt.addVideoToPlaylist(
+          playlistId: playlistId,
+          videoId: track.videoId,
+          accessToken: token,
+        );
+      }
+
+      // 3. Inserción optimista en SQLite, listas en memoria, cola y Supabase.
+      final inserted = await db.insertTrackOptimistic(playlistId, track);
+      allTracks = [
+        inserted,
+        for (final t in allTracks) t.copyWith(position: t.position + 1),
+      ];
+      if (!displayTracks.any((t) => t.videoId == inserted.videoId)) {
+        displayTracks = [inserted, ...displayTracks];
+      }
+      if (!queue.any((t) => t.videoId == inserted.videoId)) {
+        final insertIdx =
+            (currentIndex >= 0 && currentIndex < queue.length)
+                ? currentIndex + 1
+                : 0;
+        queue = [
+          ...queue.sublist(0, insertIdx),
+          inserted,
+          ...queue.sublist(insertIdx),
+        ];
+      }
+      unawaited(_saveLocalQueueIds());
+      unawaited(cloudSync.pushPlaylistOrder(
+        sortMode.name,
+        queue.map((t) => t.videoId).toList(),
+      ));
+      notifyListeners();
+      return (added: true, alreadyExists: false, error: null);
+    } on YoutubeAuthException catch (e) {
+      return (added: false, alreadyExists: false, error: e.message);
+    } catch (e) {
+      return (added: false, alreadyExists: false, error: e.toString());
+    }
+  }
+
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    ytAuth.removeListener(notifyListeners);
+    ytAuth.dispose();
     _listenTimer?.cancel();
     _syncPollTimer?.cancel();
     unawaited(_flushListeningSession());

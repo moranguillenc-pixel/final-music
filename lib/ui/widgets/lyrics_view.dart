@@ -15,14 +15,44 @@ class LyricsView extends StatefulWidget {
 
 class _LyricsViewState extends State<LyricsView> {
   final ScrollController _scrollCtrl = ScrollController();
+  List<GlobalKey> _lineKeys = const [];
   int _lastActive = -1;
   String? _lastTrackId;
+  bool _lastShowTranslation = false;
   DateTime _lastManualScroll = DateTime.fromMillisecondsSinceEpoch(0);
 
   @override
   void dispose() {
     _scrollCtrl.dispose();
     super.dispose();
+  }
+
+  void _syncLineKeys(String? trackId, int count, bool showTranslation) {
+    if (trackId != _lastTrackId || _lineKeys.length != count) {
+      _lastTrackId = trackId;
+      _lastActive = -1;
+      _lastManualScroll = DateTime.fromMillisecondsSinceEpoch(0);
+      _lineKeys = List.generate(count, (_) => GlobalKey());
+    }
+    if (_lastShowTranslation != showTranslation) {
+      _lastShowTranslation = showTranslation;
+      _lastActive = -1;
+    }
+  }
+
+  void _scrollToLine(int index) {
+    if (index < 0 || index >= _lineKeys.length) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || index >= _lineKeys.length) return;
+      final ctx = _lineKeys[index].currentContext;
+      if (ctx == null) return;
+      Scrollable.ensureVisible(
+        ctx,
+        alignment: 0.35,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOutCubic,
+      );
+    });
   }
 
   int _findActiveIndex(Duration pos) {
@@ -48,10 +78,7 @@ class _LyricsViewState extends State<LyricsView> {
     final t = AppThemeTokens.of(context);
     final audio = widget.audio;
     final currentId = audio.currentTrack?.videoId;
-    if (currentId != _lastTrackId) {
-      _lastTrackId = currentId;
-      _lastActive = -1;
-    }
+    _syncLineKeys(currentId, audio.lyrics.length, audio.showSpanishTranslation);
 
     return ValueListenableBuilder<Duration>(
       valueListenable: audio.positionNotifier,
@@ -61,23 +88,9 @@ class _LyricsViewState extends State<LyricsView> {
         final recentlyScrolled =
             DateTime.now().difference(_lastManualScroll).inSeconds < 4;
 
-        if (isSynced &&
-            !recentlyScrolled &&
-            activeIdx != _lastActive &&
-            _scrollCtrl.hasClients) {
+        if (isSynced && !recentlyScrolled && activeIdx != _lastActive) {
           _lastActive = activeIdx;
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (!_scrollCtrl.hasClients) return;
-            final avgHeight = audio.showSpanishTranslation ? 76.0 : 52.0;
-            final viewport = _scrollCtrl.position.viewportDimension;
-            final target = (activeIdx * avgHeight - viewport * 0.35)
-                .clamp(0.0, _scrollCtrl.position.maxScrollExtent);
-            _scrollCtrl.animateTo(
-              target,
-              duration: const Duration(milliseconds: 300),
-              curve: Curves.easeOutCubic,
-            );
-          });
+          _scrollToLine(activeIdx);
         }
 
         return Column(
@@ -165,72 +178,81 @@ class _LyricsViewState extends State<LyricsView> {
                             }
                             return false;
                           },
-                          child: ListView.builder(
+                          child: SingleChildScrollView(
                             controller: _scrollCtrl,
                             padding: const EdgeInsets.symmetric(
                               horizontal: 20,
                               vertical: 20,
                             ),
-                            itemCount: audio.lyrics.length,
-                            itemBuilder: (context, i) {
-                              final line = audio.lyrics[i];
-                              final isActive = isSynced && i == activeIdx;
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: List.generate(audio.lyrics.length, (i) {
+                                final line = audio.lyrics[i];
+                                final isActive = isSynced && i == activeIdx;
 
-                              return GestureDetector(
-                                onTap: isSynced
-                                    ? () => audio.seek(line.timestamp)
-                                    : null,
-                                child: AnimatedContainer(
-                                  duration: const Duration(milliseconds: 220),
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 8,
-                                    horizontal: 10,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: isActive
-                                        ? t.primary.withValues(alpha: 0.1)
-                                        : Colors.transparent,
-                                    borderRadius:
-                                        BorderRadius.circular(t.cardRadius),
-                                  ),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        line.text,
-                                        style: t.headingFont(TextStyle(
-                                          fontSize: isActive ? 19 : 16,
-                                          fontWeight: isActive || !isSynced
-                                              ? FontWeight.w700
-                                              : FontWeight.w500,
-                                          color: isActive || !isSynced
-                                              ? t.textPrimary
-                                              : t.textMuted
-                                                  .withValues(alpha: 0.65),
-                                        )),
-                                      ),
-                                      if (audio.showSpanishTranslation &&
-                                          line.translation != null &&
-                                          line.translation!.isNotEmpty) ...[
-                                        const SizedBox(height: 3),
+                                return GestureDetector(
+                                  key: _lineKeys[i],
+                                  onTap: isSynced
+                                      ? () {
+                                          _lastManualScroll =
+                                              DateTime.fromMillisecondsSinceEpoch(0);
+                                          _lastActive = i;
+                                          audio.seek(line.timestamp);
+                                          _scrollToLine(i);
+                                        }
+                                      : null,
+                                  child: AnimatedContainer(
+                                    duration: const Duration(milliseconds: 220),
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 8,
+                                      horizontal: 10,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: isActive
+                                          ? t.primary.withValues(alpha: 0.1)
+                                          : Colors.transparent,
+                                      borderRadius:
+                                          BorderRadius.circular(t.cardRadius),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
                                         Text(
-                                          line.translation!,
-                                          style: t.bodyFont(TextStyle(
-                                            fontSize: isActive ? 13.5 : 12.5,
+                                          line.text,
+                                          style: t.headingFont(TextStyle(
+                                            fontSize: isActive ? 19 : 16,
+                                            fontWeight: isActive || !isSynced
+                                                ? FontWeight.w700
+                                                : FontWeight.w500,
                                             color: isActive || !isSynced
-                                                ? t.secondary
+                                                ? t.textPrimary
                                                 : t.textMuted
-                                                    .withValues(alpha: 0.55),
-                                            fontStyle: FontStyle.italic,
+                                                    .withValues(alpha: 0.65),
                                           )),
                                         ),
+                                        if (audio.showSpanishTranslation &&
+                                            line.translation != null &&
+                                            line.translation!.isNotEmpty) ...[
+                                          const SizedBox(height: 3),
+                                          Text(
+                                            line.translation!,
+                                            style: t.bodyFont(TextStyle(
+                                              fontSize: isActive ? 13.5 : 12.5,
+                                              color: isActive || !isSynced
+                                                  ? t.secondary
+                                                  : t.textMuted
+                                                      .withValues(alpha: 0.55),
+                                              fontStyle: FontStyle.italic,
+                                            )),
+                                          ),
+                                        ],
                                       ],
-                                    ],
+                                    ),
                                   ),
-                                ),
-                              );
-                            },
+                                );
+                              }),
+                            ),
                           ),
                         ),
             ),

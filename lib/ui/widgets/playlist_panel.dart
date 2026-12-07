@@ -1,6 +1,7 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
+import '../../models/track_item.dart';
 import '../../services/audio_controller.dart';
 import '../../theme/app_themes.dart';
 
@@ -79,6 +80,11 @@ class _PlaylistPanelState extends State<PlaylistPanel> {
                       ),
                     ],
                   ),
+                ),
+                IconButton(
+                  tooltip: 'Buscar y agregar canción a YouTube Music',
+                  onPressed: () => _showAddSongDialog(context, audio),
+                  icon: Icon(Icons.add_circle_outline_rounded, color: t.primary, size: 21),
                 ),
                 IconButton(
                   tooltip: 'Descargar próximas 25 para viaje',
@@ -362,5 +368,244 @@ class _PlaylistPanelState extends State<PlaylistPanel> {
       ),
     );
     ctrl.dispose();
+  }
+
+  Future<void> _showAddSongDialog(
+    BuildContext context,
+    AudioController audio,
+  ) async {
+    final t = AppThemeTokens.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final searchCtrl = TextEditingController();
+    var results = <TrackItem>[];
+    var isSearching = false;
+    String? searchError;
+    String? addingVideoId;
+
+    Future<void> runSearch(StateSetter setDialogState) async {
+      final q = searchCtrl.text.trim();
+      if (q.isEmpty) return;
+      setDialogState(() {
+        isSearching = true;
+        searchError = null;
+      });
+      try {
+        final found = await audio.yt.searchMusicTracks(q);
+        setDialogState(() {
+          results = found;
+          isSearching = false;
+          if (found.isEmpty) {
+            searchError = 'Sin resultados en YouTube Music para "$q".';
+          }
+        });
+      } catch (e) {
+        setDialogState(() {
+          isSearching = false;
+          searchError = 'Error al buscar: $e';
+        });
+      }
+    }
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          return AlertDialog(
+            backgroundColor: t.surface,
+            title: Text(
+              'Agregar a YouTube Music',
+              style: t.headingFont(TextStyle(color: t.textPrimary, fontSize: 18)),
+            ),
+            content: SizedBox(
+              width: 440,
+              height: 430,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: searchCtrl,
+                          autofocus: true,
+                          textInputAction: TextInputAction.search,
+                          style: t.bodyFont(TextStyle(color: t.textPrimary, fontSize: 13)),
+                          onSubmitted: (_) => runSearch(setDialogState),
+                          decoration: InputDecoration(
+                            hintText: 'Canción o artista en YT Music...',
+                            hintStyle: TextStyle(color: t.textMuted, fontSize: 13),
+                            prefixIcon: Icon(Icons.search_rounded, size: 18, color: t.textMuted),
+                            isDense: true,
+                            filled: true,
+                            fillColor: t.bg,
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10),
+                              borderSide: BorderSide(color: t.border),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10),
+                              borderSide: BorderSide(color: t.border),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10),
+                              borderSide: BorderSide(color: t.primary),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton(
+                        onPressed: isSearching ? null : () => runSearch(setDialogState),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: t.primary,
+                          foregroundColor: t.bg,
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                        ),
+                        child: const Text('Buscar'),
+                      ),
+                    ],
+                  ),
+                  if (audio.ytAuth.needsDesktopClientConfig) ...[
+                    const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: t.primary.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: t.primary.withValues(alpha: 0.35)),
+                      ),
+                      child: Text(
+                        'En Linux primero configura tu Client ID / Secret OAuth en Ajustes para poder agregar canciones.',
+                        style: t.bodyFont(TextStyle(fontSize: 11, color: t.textPrimary)),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 10),
+                  Expanded(
+                    child: isSearching
+                        ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
+                        : searchError != null
+                            ? Center(
+                                child: Text(
+                                  searchError!,
+                                  textAlign: TextAlign.center,
+                                  style: t.bodyFont(TextStyle(color: t.textMuted, fontSize: 13)),
+                                ),
+                              )
+                            : results.isEmpty
+                                ? Center(
+                                    child: Text(
+                                      'Busca un tema (usa InnerTube gratis, sin gastar cuota).',
+                                      textAlign: TextAlign.center,
+                                      style: t.bodyFont(TextStyle(color: t.textMuted, fontSize: 13)),
+                                    ),
+                                  )
+                                : ListView.separated(
+                                    itemCount: results.length,
+                                    separatorBuilder: (_, _) => Divider(color: t.border, height: 1),
+                                    itemBuilder: (_, i) {
+                                      final item = results[i];
+                                      final alreadyIn = audio.allTracks
+                                          .any((x) => x.videoId == item.videoId);
+                                      final isAdding = addingVideoId == item.videoId;
+                                      return ListTile(
+                                        contentPadding: const EdgeInsets.symmetric(
+                                          horizontal: 4,
+                                          vertical: 2,
+                                        ),
+                                        leading: ClipRRect(
+                                          borderRadius: BorderRadius.circular(6),
+                                          child: Image.network(
+                                            item.thumbnailUrl,
+                                            width: 44,
+                                            height: 44,
+                                            fit: BoxFit.cover,
+                                            errorBuilder: (_, _, _) => Container(
+                                              width: 44,
+                                              height: 44,
+                                              color: t.bg,
+                                              child: Icon(Icons.music_note_rounded, color: t.textMuted),
+                                            ),
+                                          ),
+                                        ),
+                                        title: Text(
+                                          item.title,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: t.bodyFont(TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w600,
+                                            color: t.textPrimary,
+                                          )),
+                                        ),
+                                        subtitle: Text(
+                                          '${item.displayArtist} • ${item.formattedDuration}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: t.bodyFont(TextStyle(
+                                            fontSize: 11,
+                                            color: t.textMuted,
+                                          )),
+                                        ),
+                                        trailing: isAdding
+                                            ? const SizedBox(
+                                                width: 22,
+                                                height: 22,
+                                                child: CircularProgressIndicator(strokeWidth: 2),
+                                              )
+                                            : alreadyIn
+                                                ? Icon(
+                                                    Icons.check_circle_rounded,
+                                                    color: t.secondary,
+                                                    size: 22,
+                                                  )
+                                                : IconButton(
+                                                    tooltip: 'Agregar a la playlist',
+                                                    icon: Icon(
+                                                      Icons.add_rounded,
+                                                      color: t.primary,
+                                                    ),
+                                                    onPressed: addingVideoId != null
+                                                        ? null
+                                                        : () async {
+                                                            setDialogState(() {
+                                                              addingVideoId = item.videoId;
+                                                            });
+                                                            final res = await audio
+                                                                .addTrackToYouTubePlaylist(item);
+                                                            if (ctx.mounted) {
+                                                              setDialogState(() {
+                                                                addingVideoId = null;
+                                                              });
+                                                            }
+                                                            if (!mounted) return;
+                                                            final msg = res.added
+                                                                ? 'Agregada "${item.title}" a YouTube Music y a tu playlist'
+                                                                : res.alreadyExists
+                                                                    ? 'Esta canción ya está en tu playlist'
+                                                                    : 'No se pudo agregar: ${res.error ?? 'error desconocido'}';
+                                                            messenger.showSnackBar(
+                                                              SnackBar(content: Text(msg)),
+                                                            );
+                                                          },
+                                                  ),
+                                      );
+                                    },
+                                  ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: Text('Cerrar', style: TextStyle(color: t.textMuted)),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    searchCtrl.dispose();
   }
 }

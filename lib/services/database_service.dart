@@ -23,7 +23,7 @@ class DatabaseService {
     final dbPath = p.join(dir.path, 'carlitos_music.db');
     _db = await openDatabase(
       dbPath,
-      version: 4,
+      version: 5,
       onCreate: (database, version) async {
         await database.execute('''
           CREATE TABLE tracks (
@@ -64,14 +64,42 @@ class DatabaseService {
             debugPrint('[CARLITOS_DB] loudness_db migration note: $e');
           }
         }
-        if (oldVersion < 4) {
-          try {
-            await database.execute(
-              'UPDATE tracks SET loudness_db = NULL WHERE loudness_db = 0.0',
+        if (oldVersion < 5) {
+          // Recrear tabla tracks garantizando que loudness_db permita NULL
+          // (versiones previas podían tener NOT NULL) preservando local_path y datos.
+          await database.transaction((txn) async {
+            await txn.execute('DROP TABLE IF EXISTS tracks_new');
+            await txn.execute('''
+              CREATE TABLE tracks_new (
+                playlist_id TEXT NOT NULL,
+                video_id TEXT NOT NULL,
+                title TEXT NOT NULL,
+                artist TEXT NOT NULL,
+                duration_seconds INTEGER NOT NULL DEFAULT 0,
+                thumbnail_url TEXT NOT NULL,
+                position INTEGER NOT NULL,
+                local_path TEXT,
+                loudness_db REAL,
+                PRIMARY KEY (playlist_id, position)
+              )
+            ''');
+            await txn.execute('''
+              INSERT INTO tracks_new (
+                playlist_id, video_id, title, artist, duration_seconds,
+                thumbnail_url, position, local_path, loudness_db
+              )
+              SELECT
+                playlist_id, video_id, title, artist, duration_seconds,
+                thumbnail_url, position, local_path,
+                CASE WHEN loudness_db = 0.0 THEN NULL ELSE loudness_db END
+              FROM tracks
+            ''');
+            await txn.execute('DROP TABLE tracks');
+            await txn.execute('ALTER TABLE tracks_new RENAME TO tracks');
+            await txn.execute(
+              'CREATE INDEX IF NOT EXISTS idx_tracks_playlist ON tracks (playlist_id, position)',
             );
-          } catch (e) {
-            debugPrint('[CARLITOS_DB] v4 loudness_db reset note: $e');
-          }
+          });
         }
       },
       onOpen: (database) async {
@@ -216,6 +244,44 @@ class DatabaseService {
       }
       await batch.commit(noResult: true);
     });
+  }
+
+  Future<bool> trackExists(String playlistId, String videoId) async {
+    final d = await db;
+    final rows = await d.query(
+      'tracks',
+      columns: const ['video_id'],
+      where: 'playlist_id = ? AND video_id = ?',
+      whereArgs: [playlistId, videoId],
+      limit: 1,
+    );
+    return rows.isNotEmpty;
+  }
+
+  Future<TrackItem> insertTrackOptimistic(
+    String playlistId,
+    TrackItem track,
+  ) async {
+    final d = await db;
+    final inserted = track.copyWith(position: 0);
+    await d.transaction((txn) async {
+      await txn.rawUpdate(
+        'UPDATE tracks SET position = -(position + 2) '
+        'WHERE playlist_id = ? AND position >= 0',
+        [playlistId],
+      );
+      await txn.rawUpdate(
+        'UPDATE tracks SET position = -position - 1 '
+        'WHERE playlist_id = ? AND position < 0',
+        [playlistId],
+      );
+      await txn.insert(
+        'tracks',
+        inserted.toMap(playlistId),
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    });
+    return inserted;
   }
 
   Future<void> updateLocalPath(String videoId, String? localPath) async {
