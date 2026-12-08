@@ -7,7 +7,6 @@ import '../../theme/app_themes.dart';
 import 'animated_eq_bars.dart';
 import 'tactile_interactive.dart';
 import 'theme_decorations.dart';
-import 'wrapped_screen.dart';
 
 class _QuickItem {
   final IconData icon;
@@ -62,33 +61,25 @@ class _HomeTabState extends State<HomeTab> {
       _QuickItem(
         icon: Icons.queue_music_rounded,
         code: 'CH-01',
-        title: 'Playlists',
-        subtitle: '${audio.allTracks.length} canciones',
+        title: 'Playlist',
+        subtitle: '${audio.allTracks.length}',
         accent: t.primary,
         onTap: widget.onOpenPlaylist,
       ),
       _QuickItem(
-        icon: Icons.auto_awesome_rounded,
-        code: 'CH-02',
-        title: 'Carlitos Mix',
-        subtitle: 'Wrapped y Top 5',
-        accent: t.secondary,
-        onTap: () => openWrappedScreen(context, audio.db),
-      ),
-      _QuickItem(
         icon: Icons.offline_pin_rounded,
-        code: 'CH-03',
+        code: 'CH-02',
         title: 'Modo Viaje',
-        subtitle: '$offlineCount descargadas',
-        accent: t.primary,
+        subtitle: '$offlineCount offline',
+        accent: t.secondary,
         onTap: () => audio.downloadNextForTravel(count: 25),
       ),
       _QuickItem(
         icon: Icons.shuffle_rounded,
-        code: 'CH-04',
+        code: 'CH-03',
         title: 'Mezcla Rápida',
-        subtitle: 'Cola visible al azar',
-        accent: t.secondary,
+        subtitle: 'Al azar',
+        accent: t.primary,
         onTap: () {
           audio.shuffleQueue();
           widget.onOpenPlayer();
@@ -410,252 +401,66 @@ class _HomeTabState extends State<HomeTab> {
   }
 
   Widget _buildQuickAccessSection(AppThemeTokens t, List<_QuickItem> items) {
-    switch (t.archetype) {
-      case ThemeArchetype.tacticalHud:
-        return Column(
-          children: [
-            _quickTile(t, items.first, highlighted: true, dense: false),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                for (var i = 1; i < items.length; i++) ...[
-                  if (i > 1) const SizedBox(width: 10),
-                  Expanded(child: _quickTile(t, items[i], dense: true)),
-                ],
-              ],
-            ),
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      clipBehavior: Clip.none,
+      child: Row(
+        children: [
+          for (var i = 0; i < items.length; i++) ...[
+            if (i > 0) const SizedBox(width: 10),
+            _quickPill(t, items[i]),
           ],
-        );
-
-      case ThemeArchetype.comicPanel:
-        return SizedBox(
-          height: 92,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            itemCount: items.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 12),
-            itemBuilder: (_, i) => SizedBox(
-              width: 196,
-              child: _quickTile(t, items[i]),
-            ),
-          ),
-        );
-
-      case ThemeArchetype.editorialNoir:
-        return Column(
-          children: [
-            for (var i = 0; i < items.length; i++) _editorialRow(t, items[i]),
-          ],
-        );
-
-      case ThemeArchetype.analogField:
-        return Column(
-          children: [
-            for (var i = 0; i < items.length; i++) ...[
-              if (i > 0) const SizedBox(height: 8),
-              _analogRow(t, items[i]),
-            ],
-          ],
-        );
-
-      case ThemeArchetype.atmosphericMinimal:
-      case ThemeArchetype.energyAura:
-      case ThemeArchetype.glass:
-      case ThemeArchetype.swiss:
-        final isWide = MediaQuery.sizeOf(context).width >= 680;
-        if (isWide) {
-          return Row(
-            children: [
-              for (var i = 0; i < items.length; i++) ...[
-                if (i > 0) const SizedBox(width: 10),
-                Expanded(child: _quickTile(t, items[i])),
-              ],
-            ],
-          );
-        }
-        return Column(
-          children: [
-            Row(
-              children: [
-                Expanded(child: _quickTile(t, items[0])),
-                const SizedBox(width: 10),
-                Expanded(child: _quickTile(t, items[1])),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Expanded(child: _quickTile(t, items[2])),
-                const SizedBox(width: 10),
-                Expanded(child: _quickTile(t, items[3])),
-              ],
-            ),
-          ],
-        );
-    }
-  }
-
-  Widget _quickTile(
-    AppThemeTokens t,
-    _QuickItem item, {
-    bool highlighted = false,
-    bool dense = false,
-  }) {
-    final isEnergy = t.archetype == ThemeArchetype.energyAura;
-    return TactileInteractive(
-      onTap: item.onTap,
-      builder: (_, pressed, hovered) => wrapArchetypeSurface(
-        t,
-        hovered: hovered,
-        child: wrapThemeShape(
-          t,
-          cut: 10,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 140),
-            padding: EdgeInsets.symmetric(
-              horizontal: dense ? 10 : 12,
-              vertical: dense ? 10 : 11,
-            ),
-            decoration: themedCardDecoration(
-              t,
-              highlighted: highlighted,
-              pressed: pressed,
-              hovered: hovered,
-            ),
-            child: Row(
-              children: [
-                Container(
-                  padding: EdgeInsets.all(dense ? 6 : 8),
-                  decoration: BoxDecoration(
-                    color: item.accent.withValues(alpha: isEnergy ? 0.22 : 0.14),
-                    shape: isEnergy ? BoxShape.circle : BoxShape.rectangle,
-                    borderRadius: isEnergy
-                        ? null
-                        : BorderRadius.circular(t.cardRadius * 0.65),
-                    boxShadow: isEnergy
-                        ? [
-                            BoxShadow(
-                              color: item.accent.withValues(alpha: hovered ? 0.5 : 0.28),
-                              blurRadius: 12,
-                            ),
-                          ]
-                        : null,
-                  ),
-                  child: Icon(item.icon, color: item.accent, size: dense ? 17 : 19),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        item.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: t.headingFont(TextStyle(
-                          fontSize: dense ? 12.5 : 13.5,
-                          fontWeight: FontWeight.w700,
-                          color: t.textPrimary,
-                        )),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        item.subtitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: t.bodyFont(TextStyle(fontSize: 11, color: t.textMuted)),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+        ],
       ),
     );
   }
 
-  Widget _editorialRow(AppThemeTokens t, _QuickItem item) {
+  Widget _quickPill(AppThemeTokens t, _QuickItem item) {
     return TactileInteractive(
       onTap: item.onTap,
-      builder: (_, _, hovered) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 11),
+      pressedScale: 0.95,
+      builder: (_, pressed, hovered) => AnimatedContainer(
+        duration: const Duration(milliseconds: 140),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         decoration: BoxDecoration(
-          color: hovered ? t.surfaceLow : Colors.transparent,
-          border: Border(bottom: BorderSide(color: t.border, width: 0.5)),
+          color: pressed || hovered ? t.surfaceHigh : t.surface,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(
+            color: hovered
+                ? item.accent.withValues(alpha: 0.65)
+                : t.border,
+          ),
         ),
         child: Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(item.icon, size: 18, color: item.accent),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                item.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: t.headingFont(TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: t.textPrimary,
-                )),
-              ),
-            ),
-            const SizedBox(width: 12),
+            Icon(item.icon, color: item.accent, size: 17),
+            const SizedBox(width: 8),
             Text(
-              item.subtitle,
-              style: t.bodyFont(TextStyle(fontSize: 11.5, color: t.textMuted)),
+              item.title,
+              style: t.headingFont(TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: t.textPrimary,
+              )),
             ),
-            const SizedBox(width: 6),
-            Icon(Icons.chevron_right_rounded, size: 16, color: t.textMuted),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _analogRow(AppThemeTokens t, _QuickItem item) {
-    return TactileInteractive(
-      onTap: item.onTap,
-      builder: (_, pressed, hovered) => wrapArchetypeSurface(
-        t,
-        hovered: hovered,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-          decoration: themedCardDecoration(t, pressed: pressed, hovered: hovered),
-          child: Row(
-            children: [
-              Text(
-                item.code,
+            const SizedBox(width: 7),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+              decoration: BoxDecoration(
+                color: item.accent.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                item.subtitle,
                 style: t.monoFont(TextStyle(
                   fontSize: 10.5,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w600,
                   color: item.accent,
                 )),
               ),
-              const SizedBox(width: 10),
-              Icon(item.icon, size: 17, color: t.textPrimary),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  item.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: t.headingFont(TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w700,
-                    color: t.textPrimary,
-                  )),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Text(
-                item.subtitle,
-                style: t.monoFont(TextStyle(fontSize: 10.5, color: t.textMuted)),
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -666,17 +471,20 @@ class _HomeTabState extends State<HomeTab> {
     AudioController audio,
     List<WrappedSongStat> items,
   ) {
+    final artRadius = (t.cardRadius * 0.95).clamp(10.0, 18.0);
     return SizedBox(
-      height: 174,
+      height: 214,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
+        clipBehavior: Clip.none,
         itemCount: items.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 12),
+        separatorBuilder: (_, _) => const SizedBox(width: 14),
         itemBuilder: (context, i) {
           final item = items[i];
           return SizedBox(
-            width: 136,
+            width: 152,
             child: TactileInteractive(
+              pressedScale: 0.96,
               onTap: () {
                 final idx = audio.displayTracks.indexWhere((tr) => tr.videoId == item.videoId);
                 if (idx >= 0) {
@@ -695,46 +503,59 @@ class _HomeTabState extends State<HomeTab> {
                 }
                 widget.onOpenPlayer();
               },
-              builder: (_, pressed, hovered) => wrapThemeShape(
-                t,
-                cut: 10,
-                child: Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: themedCardDecoration(t, pressed: pressed, hovered: hovered),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(t.cardRadius * 0.6),
-                        child: CachedNetworkImage(
-                          imageUrl: item.thumbnailUrl,
-                          width: 116,
-                          height: 102,
-                          memCacheWidth: 240,
-                          memCacheHeight: 240,
-                          fit: BoxFit.cover,
+              builder: (_, pressed, hovered) => Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 140),
+                    width: 152,
+                    height: 152,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(artRadius),
+                      border: Border.all(
+                        color: hovered
+                            ? t.primary.withValues(alpha: 0.6)
+                            : t.border.withValues(alpha: 0.8),
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: pressed ? 0.25 : 0.38),
+                          blurRadius: 16,
+                          offset: const Offset(0, 8),
                         ),
+                      ],
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(artRadius),
+                      child: CachedNetworkImage(
+                        imageUrl: item.thumbnailUrl,
+                        width: 152,
+                        height: 152,
+                        memCacheWidth: 320,
+                        memCacheHeight: 320,
+                        fit: BoxFit.cover,
                       ),
-                      const SizedBox(height: 8),
-                      Text(
-                        item.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: t.bodyFont(TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                          color: t.textPrimary,
-                        )),
-                      ),
-                      Text(
-                        item.artist,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: t.bodyFont(TextStyle(fontSize: 11, color: t.textMuted)),
-                      ),
-                    ],
+                    ),
                   ),
-                ),
+                  const SizedBox(height: 9),
+                  Text(
+                    item.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.headingFont(TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: t.textPrimary,
+                    )),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    item.artist,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.bodyFont(TextStyle(fontSize: 11.5, color: t.textMuted)),
+                  ),
+                ],
               ),
             ),
           );

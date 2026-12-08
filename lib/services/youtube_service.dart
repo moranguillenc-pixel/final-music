@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -30,6 +32,25 @@ class _CachedStream {
   bool get isFresh => DateTime.now().difference(fetchedAt).inHours < 4;
 }
 
+class PlaylistFetchResult {
+  final List<TrackItem> tracks;
+  final int unavailableCount;
+  final int duplicateCount;
+  final int pagesFetched;
+
+  const PlaylistFetchResult({
+    required this.tracks,
+    required this.unavailableCount,
+    required this.duplicateCount,
+    required this.pagesFetched,
+  });
+}
+
+class _BrowseExtractStats {
+  int unavailableCount = 0;
+  int duplicateCount = 0;
+}
+
 class YoutubeService {
   static const String visionOsUa =
       'Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 '
@@ -40,8 +61,15 @@ class YoutubeService {
       'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)';
 
   final YoutubeExplode _yt = YoutubeExplode();
-  final http.Client _http = http.Client();
+  http.Client _http = http.Client();
   final Map<String, _CachedStream> _streamCache = {};
+
+  void _resetHttpClient() {
+    try {
+      _http.close();
+    } catch (_) {}
+    _http = http.Client();
+  }
   final Map<String, String> _preloadedFiles = {};
   final Set<String> _preloading = {};
   String? _visitorData;
@@ -442,18 +470,25 @@ class YoutubeService {
     'KSSUz74JHTg',
   };
 
-  Future<List<TrackItem>> fetchPlaylistTracks(String playlistIdOrUrl) async {
+  Future<PlaylistFetchResult> fetchPlaylistTracks(String playlistIdOrUrl) async {
     final id = _extractPlaylistId(playlistIdOrUrl);
-    final innerTubeTracks = await _fetchPlaylistViaInnerTube(id);
-    if (innerTubeTracks.isNotEmpty) {
-      return innerTubeTracks;
+    final innerTubeResult = await _fetchPlaylistViaInnerTube(id);
+    if (innerTubeResult.tracks.isNotEmpty) {
+      return innerTubeResult;
     }
 
     // Fallback to youtube_explode_dart for legacy playlist formats
     final videos = await _yt.playlists.getVideos(id).toList();
     final list = <TrackItem>[];
+    final seenVideoIds = <String>{};
+    var unavailableCount = 0;
+    var duplicateCount = 0;
     for (var i = 0; i < videos.length; i++) {
       final v = videos[i];
+      if (_isUnavailableTitle(v.title)) {
+        unavailableCount++;
+        continue;
+      }
       final normalized = _normalizeFetchedTrack(
         videoId: v.id.value,
         title: v.title,
@@ -462,9 +497,33 @@ class YoutubeService {
         thumbnailUrl: v.thumbnails.mediumResUrl,
         position: list.length,
       );
-      if (normalized != null) list.add(normalized);
+      if (normalized == null) continue;
+      if (!seenVideoIds.add(normalized.videoId)) {
+        duplicateCount++;
+        continue;
+      }
+      list.add(normalized);
     }
-    return list;
+    return PlaylistFetchResult(
+      tracks: list,
+      unavailableCount: unavailableCount,
+      duplicateCount: duplicateCount,
+      pagesFetched: 1,
+    );
+  }
+
+  static bool _isUnavailableTitle(String rawTitle) {
+    final lower = rawTitle.trim().toLowerCase();
+    if (lower.isEmpty) return true;
+    return lower == '[deleted video]' ||
+        lower == '[private video]' ||
+        lower == 'deleted video' ||
+        lower == 'private video' ||
+        lower == '[video eliminado]' ||
+        lower == '[video privado]' ||
+        lower == 'video eliminado' ||
+        lower == 'video privado' ||
+        lower == '[unavailable video]';
   }
 
   TrackItem? _normalizeFetchedTrack({
@@ -499,22 +558,26 @@ class YoutubeService {
     );
   }
 
-  Future<List<TrackItem>> _fetchPlaylistViaInnerTube(String playlistId) async {
+  Future<PlaylistFetchResult> _fetchPlaylistViaInnerTube(String playlistId) async {
     final browseId = playlistId.startsWith('VL') ? playlistId : 'VL$playlistId';
     const ctx = {
       'client': {'clientName': 'WEB', 'clientVersion': '2.20250101.00.00'},
     };
     final list = <TrackItem>[];
+    final seenVideoIds = <String>{};
     final seenTokens = <String>{};
+    final stats = _BrowseExtractStats();
 
     Map<String, dynamic> data = await _postBrowse({
       'context': ctx,
       'browseId': browseId,
     });
 
+    var pagesFetched = 0;
     for (var page = 0; page < 40; page++) {
+      pagesFetched++;
       final tokens = <String>[];
-      _extractBrowseNodes(data, list, tokens);
+      _extractBrowseNodes(data, list, seenVideoIds, tokens, stats);
       final nextToken = tokens.firstWhere(
         (tok) => !seenTokens.contains(tok),
         orElse: () => '',
@@ -526,30 +589,73 @@ class YoutubeService {
         'continuation': nextToken,
       });
     }
-    return list;
+    debugPrint(
+      '[CARLITOS_SYNC] InnerTube pages=$pagesFetched tracks=${list.length} '
+      'unavailable=${stats.unavailableCount} duplicates=${stats.duplicateCount}',
+    );
+    return PlaylistFetchResult(
+      tracks: list,
+      unavailableCount: stats.unavailableCount,
+      duplicateCount: stats.duplicateCount,
+      pagesFetched: pagesFetched,
+    );
   }
 
   Future<Map<String, dynamic>> _postBrowse(Map<String, dynamic> body) async {
-    final resp = await _http
-        .post(
-          Uri.parse('https://www.youtube.com/youtubei/v1/browse?prettyPrint=false'),
-          headers: const {
-            'Content-Type': 'application/json',
-            'User-Agent': 'Mozilla/5.0',
-          },
-          body: jsonEncode(body),
-        )
-        .timeout(const Duration(seconds: 15));
-    if (resp.statusCode != 200) {
-      throw Exception('YouTube devolvió HTTP ${resp.statusCode}');
+    const retryBackoffsMs = [500, 1500, 3000];
+    final uri = Uri.parse(
+      'https://www.youtube.com/youtubei/v1/browse?prettyPrint=false',
+    );
+    final payload = jsonEncode(body);
+
+    Object? lastError;
+    for (var attempt = 0; attempt <= retryBackoffsMs.length; attempt++) {
+      try {
+        final resp = await _http
+            .post(
+              uri,
+              headers: const {
+                'Content-Type': 'application/json',
+                'User-Agent': 'Mozilla/5.0',
+              },
+              body: payload,
+            )
+            .timeout(const Duration(seconds: 20));
+        if (resp.statusCode != 200) {
+          throw Exception('YouTube devolvió HTTP ${resp.statusCode}');
+        }
+        return jsonDecode(resp.body) as Map<String, dynamic>;
+      } on http.ClientException catch (e) {
+        lastError = e;
+      } on SocketException catch (e) {
+        lastError = e;
+      } on TimeoutException catch (e) {
+        lastError = e;
+      } on HttpException catch (e) {
+        lastError = e;
+      } on HandshakeException catch (e) {
+        lastError = e;
+      }
+
+      if (attempt < retryBackoffsMs.length) {
+        final delayMs = retryBackoffsMs[attempt];
+        debugPrint(
+          '[CARLITOS_SYNC] /youtubei/v1/browse retry ${attempt + 1}/${retryBackoffsMs.length} '
+          'in ${delayMs}ms (resetting http.Client): $lastError',
+        );
+        _resetHttpClient();
+        await Future<void>.delayed(Duration(milliseconds: delayMs));
+      }
     }
-    return jsonDecode(resp.body) as Map<String, dynamic>;
+    throw lastError ?? Exception('Error de red en /youtubei/v1/browse');
   }
 
   void _extractBrowseNodes(
     dynamic node,
     List<TrackItem> out,
+    Set<String> seenVideoIds,
     List<String> tokens,
+    _BrowseExtractStats stats,
   ) {
     if (node is Map) {
       if (node.containsKey('lockupViewModel')) {
@@ -566,7 +672,9 @@ class YoutubeService {
             artist = ((parts.first as Map?)?['text'] as Map?)?['content'] as String? ?? '';
           }
         }
-        if (vid != null && _validIdRegex.hasMatch(vid) && title.isNotEmpty) {
+        if (vid == null || !_validIdRegex.hasMatch(vid) || _isUnavailableTitle(title)) {
+          stats.unavailableCount++;
+        } else {
           final item = _normalizeFetchedTrack(
             videoId: vid,
             title: title,
@@ -575,17 +683,32 @@ class YoutubeService {
             thumbnailUrl: 'https://i.ytimg.com/vi/$vid/hqdefault.jpg',
             position: out.length,
           );
-          if (item != null) out.add(item);
+          if (item != null) {
+            if (seenVideoIds.add(item.videoId)) {
+              out.add(item);
+            } else {
+              stats.duplicateCount++;
+            }
+          }
         }
       } else if (node.containsKey('playlistVideoRenderer')) {
         final r = node['playlistVideoRenderer'] as Map?;
         final vid = r?['videoId'] as String?;
+        final isPlayable = r?['isPlayable'] as bool? ?? true;
         final titleRuns = (r?['title'] as Map?)?['runs'] as List?;
-        final title = titleRuns?.map((e) => (e as Map)['text'] ?? '').join() ?? '';
+        final titleSimple = (r?['title'] as Map?)?['simpleText'] as String? ?? '';
+        final title = titleRuns != null
+            ? titleRuns.map((e) => (e as Map)['text'] ?? '').join()
+            : titleSimple;
         final artistRuns = (r?['shortBylineText'] as Map?)?['runs'] as List?;
         final artist = artistRuns?.map((e) => (e as Map)['text'] ?? '').join() ?? '';
         final dur = int.tryParse('${r?['lengthSeconds'] ?? 0}') ?? 0;
-        if (vid != null && _validIdRegex.hasMatch(vid) && title.isNotEmpty) {
+        if (!isPlayable ||
+            vid == null ||
+            !_validIdRegex.hasMatch(vid) ||
+            _isUnavailableTitle(title)) {
+          stats.unavailableCount++;
+        } else {
           final item = _normalizeFetchedTrack(
             videoId: vid,
             title: title,
@@ -594,7 +717,13 @@ class YoutubeService {
             thumbnailUrl: 'https://i.ytimg.com/vi/$vid/hqdefault.jpg',
             position: out.length,
           );
-          if (item != null) out.add(item);
+          if (item != null) {
+            if (seenVideoIds.add(item.videoId)) {
+              out.add(item);
+            } else {
+              stats.duplicateCount++;
+            }
+          }
         }
       }
       if (node.containsKey('continuationCommand')) {
@@ -604,11 +733,11 @@ class YoutubeService {
         }
       }
       for (final v in node.values) {
-        _extractBrowseNodes(v, out, tokens);
+        _extractBrowseNodes(v, out, seenVideoIds, tokens, stats);
       }
     } else if (node is List) {
       for (final v in node) {
-        _extractBrowseNodes(v, out, tokens);
+        _extractBrowseNodes(v, out, seenVideoIds, tokens, stats);
       }
     }
   }

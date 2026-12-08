@@ -357,7 +357,7 @@ class _PlaylistPanelState extends State<PlaylistPanel> {
                   content: Text(
                     res.error != null
                         ? 'Error al sincronizar: ${res.error}'
-                        : 'Playlist actualizada: ${res.count} canciones',
+                        : 'Sincronizadas: ${res.count} (${res.unavailableCount} no disponibles, ${res.duplicateCount} duplicadas)',
                   ),
                 ),
               );

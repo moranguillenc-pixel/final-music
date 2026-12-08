@@ -631,18 +631,31 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
     displayTracks = list;
   }
 
-  Future<({int count, String? error})> syncPlaylist([
+  Future<({int count, int unavailableCount, int duplicateCount, String? error})>
+      syncPlaylist([
     String playlistUrlOrId = DatabaseService.defaultPlaylistId,
   ]) async {
-    if (isSyncing) return (count: allTracks.length, error: null);
+    if (isSyncing) {
+      return (
+        count: allTracks.length,
+        unavailableCount: 0,
+        duplicateCount: 0,
+        error: null,
+      );
+    }
     isSyncing = true;
     notifyListeners();
     try {
       final fetched = await yt.fetchPlaylistTracks(playlistUrlOrId);
-      if (fetched.isEmpty) {
-        return (count: allTracks.length, error: 'La playlist está vacía o es privada');
+      if (fetched.tracks.isEmpty) {
+        return (
+          count: allTracks.length,
+          unavailableCount: fetched.unavailableCount,
+          duplicateCount: fetched.duplicateCount,
+          error: 'La playlist está vacía o es privada',
+        );
       }
-      await db.saveTracks(DatabaseService.defaultPlaylistId, fetched);
+      await db.saveTracks(DatabaseService.defaultPlaylistId, fetched.tracks);
       allTracks = await db.loadTracks(DatabaseService.defaultPlaylistId);
       _rebuildDisplayTracks(reshuffle: sortMode == SortMode.shuffled);
       if (currentTrack == null) {
@@ -655,9 +668,19 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
         }
       }
       unawaited(_saveLocalQueueIds());
-      return (count: allTracks.length, error: null);
+      return (
+        count: allTracks.length,
+        unavailableCount: fetched.unavailableCount,
+        duplicateCount: fetched.duplicateCount,
+        error: null,
+      );
     } catch (e) {
-      return (count: allTracks.length, error: '$e');
+      return (
+        count: allTracks.length,
+        unavailableCount: 0,
+        duplicateCount: 0,
+        error: '$e',
+      );
     } finally {
       isSyncing = false;
       notifyListeners();
