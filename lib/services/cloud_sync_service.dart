@@ -35,10 +35,22 @@ class RemotePlaybackState {
 }
 
 class CloudSyncService {
-  static const _baseUrl = 'https://bfvnpsgjechgyuwnfrzr.supabase.co';
-  static const _anonKey =
-      'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJmdm5wc2dqZWNoZ3l1d25mcnpyIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYzOTc3MjYsImV4cCI6MjExMTk3MzcyNn0.7iABMdEqDjcsWHetxDGOMF7Ns0sxSOcZMx_EeD3EQ9Q';
+  static const _baseUrl = String.fromEnvironment(
+    'SUPABASE_URL',
+    defaultValue: 'https://bfvnpsgjechgyuwnfrzr.supabase.co',
+  );
+  static const _anonKey = String.fromEnvironment(
+    'SUPABASE_ANON_KEY',
+    defaultValue:
+        'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJmdm5wc2dqZWNoZ3l1d25mcnpyIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYzOTc3MjYsImV4cCI6MjExMTk3MzcyNn0.7iABMdEqDjcsWHetxDGOMF7Ns0sxSOcZMx_EeD3EQ9Q',
+  );
   static const _rowId = 'carlos_main';
+  static final _validVideoIdRegex = RegExp(r'^[A-Za-z0-9_-]{11}$');
+  static const _allowedThumbHosts = {
+    'i.ytimg.com',
+    'img.youtube.com',
+    'lh3.googleusercontent.com',
+  };
 
   final http.Client _http = http.Client();
 
@@ -50,6 +62,20 @@ class CloudSyncService {
         'Content-Type': 'application/json',
         'Prefer': 'resolution=merge-duplicates',
       };
+
+  static String _clampString(String value, int maxLen) {
+    final trimmed = value.trim();
+    if (trimmed.length <= maxLen) return trimmed;
+    return trimmed.substring(0, maxLen);
+  }
+
+  static String _sanitizeThumbnailUrl(String rawUrl, String videoId) {
+    final fallback = 'https://i.ytimg.com/vi/$videoId/hqdefault.jpg';
+    final uri = Uri.tryParse(rawUrl.trim());
+    if (uri == null || uri.scheme != 'https') return fallback;
+    if (!_allowedThumbHosts.contains(uri.host.toLowerCase())) return fallback;
+    return uri.toString();
+  }
 
   Future<void> pushPlaybackState({
     required TrackItem track,
@@ -94,18 +120,23 @@ class CloudSyncService {
       final remoteDevice = row['device_name'] as String? ?? '';
       if (remoteDevice.isEmpty || remoteDevice == deviceName) return null;
 
+      final videoId = (row['video_id'] as String? ?? '').trim();
+      if (!_validVideoIdRegex.hasMatch(videoId)) return null;
+
       final updatedAt = DateTime.tryParse(row['updated_at'] as String? ?? '') ??
           DateTime.fromMillisecondsSinceEpoch(0);
       if (DateTime.now().toUtc().difference(updatedAt).inHours > 12) return null;
 
+      final rawPosMs = (row['position_ms'] as num?)?.toInt() ?? 0;
+
       return RemotePlaybackState(
-        videoId: row['video_id'] as String? ?? '',
-        title: row['title'] as String? ?? '',
-        artist: row['artist'] as String? ?? '',
-        thumbnailUrl: row['thumbnail_url'] as String? ?? '',
-        positionMs: (row['position_ms'] as num?)?.toInt() ?? 0,
+        videoId: videoId,
+        title: _clampString(row['title'] as String? ?? '', 160),
+        artist: _clampString(row['artist'] as String? ?? '', 120),
+        thumbnailUrl: _sanitizeThumbnailUrl(row['thumbnail_url'] as String? ?? '', videoId),
+        positionMs: rawPosMs < 0 ? 0 : rawPosMs,
         isPlaying: row['is_playing'] as bool? ?? false,
-        deviceName: remoteDevice,
+        deviceName: _clampString(remoteDevice, 60),
         updatedAt: updatedAt,
       );
     } catch (_) {
@@ -141,10 +172,15 @@ class CloudSyncService {
       final list = jsonDecode(resp.body) as List<dynamic>;
       if (list.isEmpty) return null;
       final row = list.first as Map<String, dynamic>;
-      final ids = (row['tracks_json'] as List<dynamic>? ?? const []).cast<String>();
+      final rawIds = row['tracks_json'] as List<dynamic>? ?? const [];
+      final safeIds = rawIds
+          .whereType<String>()
+          .map((id) => id.trim())
+          .where(_validVideoIdRegex.hasMatch)
+          .toList();
       return (
-        sortMode: row['sort_mode'] as String? ?? 'oldest',
-        videoIds: ids,
+        sortMode: _clampString(row['sort_mode'] as String? ?? 'oldest', 32),
+        videoIds: safeIds,
       );
     } catch (_) {
       return null;

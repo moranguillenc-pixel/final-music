@@ -3,10 +3,12 @@ import 'package:flutter/material.dart';
 
 import '../../models/track_item.dart';
 import '../../services/audio_controller.dart';
+import '../../services/database_service.dart';
 import '../../theme/app_themes.dart';
 import 'animated_eq_bars.dart';
 import 'tactile_interactive.dart';
 import 'theme_decorations.dart';
+import 'track_options_sheet.dart';
 
 class _QuickItem {
   final IconData icon;
@@ -100,33 +102,88 @@ class _HomeTabState extends State<HomeTab> {
               builder: (_, _) => _buildHeroBanner(t, audio),
             ),
           ),
-          const SizedBox(height: 22),
+          const SizedBox(height: 20),
           _StaggeredEntrance(
             delayMs: 60,
-            child: _sectionHeader(t, 'ACCESOS RÁPIDOS', '${audio.allTracks.length} TEMAS'),
+            child: _sectionHeader(t, 'Accesos rápidos', '${audio.allTracks.length} temas'),
           ),
           const SizedBox(height: 10),
           _StaggeredEntrance(
-            delayMs: 110,
+            delayMs: 100,
             child: _buildQuickAccessSection(t, quickItems),
           ),
           AnimatedBuilder(
             animation: audio,
             builder: (_, _) {
+              final mixes = audio.cachedMixes;
+              final recs = audio.cachedRecommendations;
               final rec = audio.cachedRecent;
               final tp = audio.cachedTop;
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  if (mixes.isNotEmpty) ...[
+                    const SizedBox(height: 24),
+                    _sectionHeader(
+                      t,
+                      'Mixes para ti',
+                      '',
+                      trailingAction: TextButton.icon(
+                        style: TextButton.styleFrom(
+                          foregroundColor: t.primary,
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        onPressed: () => _showAllMixesSheet(context, audio),
+                        icon: const Icon(Icons.search_rounded, size: 15),
+                        label: Text(
+                          'Ver todos',
+                          style: t.bodyFont(TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: t.primary,
+                          )),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    _buildMixCarousel(t, audio, mixes),
+                  ],
+                  if (audio.isLoadingRecommendations && recs.isEmpty) ...[
+                    const SizedBox(height: 24),
+                    _sectionHeader(t, 'Recomendados para ti', ''),
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      height: 80,
+                      child: Center(child: CircularProgressIndicator(color: t.primary, strokeWidth: 2)),
+                    ),
+                  ] else if (recs.isNotEmpty) ...[
+                    const SizedBox(height: 24),
+                    _sectionHeader(
+                      t,
+                      'Recomendados para ti',
+                      '',
+                      trailingAction: IconButton(
+                        tooltip: 'Actualizar recomendados',
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(),
+                        icon: Icon(Icons.refresh_rounded, size: 18, color: t.textMuted),
+                        onPressed: () => audio.refreshRecommendations(force: true),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    _buildRecommendationsCarousel(t, audio, recs),
+                  ],
                   if (rec.isNotEmpty) ...[
                     const SizedBox(height: 24),
-                    _sectionHeader(t, 'ESCUCHADAS RECIENTEMENTE', 'HISTORIAL'),
+                    _sectionHeader(t, 'Escuchadas recientemente', ''),
                     const SizedBox(height: 10),
                     _buildTrackCarousel(t, audio, rec),
                   ],
                   if (tp.isNotEmpty) ...[
                     const SizedBox(height: 24),
-                    _sectionHeader(t, 'TUS MÁS ESCUCHADAS', 'TOP REAL'),
+                    _sectionHeader(t, 'Tus más escuchadas', ''),
                     const SizedBox(height: 10),
                     _buildTrackCarousel(t, audio, tp),
                   ],
@@ -485,6 +542,22 @@ class _HomeTabState extends State<HomeTab> {
             width: 152,
             child: TactileInteractive(
               pressedScale: 0.96,
+              onLongPress: () {
+                final existing = audio.allTracks.cast<TrackItem?>().firstWhere(
+                      (tr) => tr?.videoId == item.videoId,
+                      orElse: () => null,
+                    );
+                final track = existing ??
+                    TrackItem(
+                      videoId: item.videoId,
+                      title: item.title,
+                      artist: item.artist,
+                      durationSeconds: 0,
+                      thumbnailUrl: item.thumbnailUrl,
+                      position: 0,
+                    );
+                showTrackOptionsSheet(context, audio, track);
+              },
               onTap: () {
                 final idx = audio.displayTracks.indexWhere((tr) => tr.videoId == item.videoId);
                 if (idx >= 0) {
@@ -564,9 +637,252 @@ class _HomeTabState extends State<HomeTab> {
     );
   }
 
-  Widget _sectionHeader(AppThemeTokens t, String left, String right) {
+  Widget _buildMixCarousel(
+    AppThemeTokens t,
+    AudioController audio,
+    List<ArtistMix> mixes,
+  ) {
+    final artRadius = (t.cardRadius * 0.95).clamp(10.0, 18.0);
+    return SizedBox(
+      height: 214,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        clipBehavior: Clip.none,
+        itemCount: mixes.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 14),
+        itemBuilder: (context, i) {
+          final mix = mixes[i];
+          return SizedBox(
+            width: 152,
+            child: TactileInteractive(
+              pressedScale: 0.96,
+              onTap: () {
+                audio.playFromList(mix.tracks, 0);
+                widget.onOpenPlayer();
+              },
+              builder: (_, pressed, hovered) => Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 140),
+                    width: 152,
+                    height: 152,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(artRadius),
+                      border: Border.all(
+                        color: hovered
+                            ? t.primary.withValues(alpha: 0.6)
+                            : t.border.withValues(alpha: 0.8),
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: pressed ? 0.25 : 0.38),
+                          blurRadius: 16,
+                          offset: const Offset(0, 8),
+                        ),
+                      ],
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(artRadius),
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          CachedNetworkImage(
+                            imageUrl: mix.thumbnailUrl,
+                            width: 152,
+                            height: 152,
+                            memCacheWidth: 320,
+                            memCacheHeight: 320,
+                            fit: BoxFit.cover,
+                          ),
+                          Positioned(
+                            left: 8,
+                            bottom: 8,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.72),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                'MIX',
+                                style: t.monoFont(TextStyle(
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: t.primary,
+                                  letterSpacing: 0.8,
+                                )),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 9),
+                  Text(
+                    'Mix de ${mix.artist}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.headingFont(TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: t.textPrimary,
+                    )),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    mix.subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.bodyFont(TextStyle(fontSize: 11.5, color: t.textMuted)),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildRecommendationsCarousel(
+    AppThemeTokens t,
+    AudioController audio,
+    List<TrackItem> recs,
+  ) {
+    final artRadius = (t.cardRadius * 0.95).clamp(10.0, 18.0);
+    return SizedBox(
+      height: 222,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        clipBehavior: Clip.none,
+        itemCount: recs.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 14),
+        itemBuilder: (context, i) {
+          final tr = recs[i];
+          final alreadyInYo = audio.allTracks.any((x) => x.videoId == tr.videoId);
+          return SizedBox(
+            width: 152,
+            child: TactileInteractive(
+              pressedScale: 0.96,
+              onLongPress: () => showTrackOptionsSheet(
+                context,
+                audio,
+                tr,
+                isEditableOverride: false,
+              ),
+              onTap: () async {
+                await audio.previewTrack(tr);
+                widget.onOpenPlayer();
+              },
+              builder: (_, pressed, hovered) => Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 140),
+                    width: 152,
+                    height: 152,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(artRadius),
+                      border: Border.all(
+                        color: hovered
+                            ? t.secondary.withValues(alpha: 0.6)
+                            : t.border.withValues(alpha: 0.8),
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: pressed ? 0.25 : 0.38),
+                          blurRadius: 16,
+                          offset: const Offset(0, 8),
+                        ),
+                      ],
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(artRadius),
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          CachedNetworkImage(
+                            imageUrl: tr.thumbnailUrl,
+                            width: 152,
+                            height: 152,
+                            memCacheWidth: 320,
+                            memCacheHeight: 320,
+                            fit: BoxFit.cover,
+                          ),
+                          Positioned(
+                            right: 6,
+                            bottom: 6,
+                            child: Material(
+                              color: Colors.black.withValues(alpha: 0.72),
+                              shape: const CircleBorder(),
+                              child: InkWell(
+                                customBorder: const CircleBorder(),
+                                onTap: alreadyInYo
+                                    ? null
+                                    : () async {
+                                        final messenger = ScaffoldMessenger.of(context);
+                                        final res = await audio.addTrackToYouTubePlaylist(
+                                          tr,
+                                          playlistId: DatabaseService.defaultPlaylistId,
+                                        );
+                                        final msg = res.added
+                                            ? 'Agregada "${tr.title}" a "Yo"'
+                                            : res.alreadyExists
+                                                ? 'Ya está en "Yo"'
+                                                : 'Error: ${res.error ?? 'desconocido'}';
+                                        messenger.showSnackBar(SnackBar(content: Text(msg)));
+                                      },
+                                child: Padding(
+                                  padding: const EdgeInsets.all(6),
+                                  child: Icon(
+                                    alreadyInYo ? Icons.check_rounded : Icons.add_rounded,
+                                    size: 18,
+                                    color: alreadyInYo ? t.secondary : t.primary,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 9),
+                  Text(
+                    tr.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.headingFont(TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: t.textPrimary,
+                    )),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    tr.displayArtist,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.bodyFont(TextStyle(fontSize: 11.5, color: t.textMuted)),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _sectionHeader(
+    AppThemeTokens t,
+    String left,
+    String right, {
+    Widget? trailingAction,
+  }) {
     return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         Expanded(
           child: Text(
@@ -574,24 +890,199 @@ class _HomeTabState extends State<HomeTab> {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: t.headingFont(TextStyle(
-              fontSize: 15,
+              fontSize: 16.5,
               fontWeight: FontWeight.w700,
               color: t.textPrimary,
-              letterSpacing: 0.7,
+              letterSpacing: -0.2,
             )),
           ),
         ),
-        const SizedBox(width: 12),
-        Text(
-          right,
-          style: t.monoFont(TextStyle(
-            fontSize: 10.5,
-            color: t.textMuted,
-            letterSpacing: 1.0,
-          )),
-        ),
+        if (trailingAction != null) ...[
+          const SizedBox(width: 8),
+          trailingAction,
+        ] else if (right.isNotEmpty) ...[
+          const SizedBox(width: 8),
+          Text(
+            right,
+            style: t.monoFont(TextStyle(
+              fontSize: 10.5,
+              color: t.textMuted,
+              letterSpacing: 0.6,
+            )),
+          ),
+        ],
       ],
     );
+  }
+
+  Future<void> _showAllMixesSheet(
+    BuildContext context,
+    AudioController audio,
+  ) async {
+    final t = AppThemeTokens.of(context);
+    final allMixes = await audio.loadAllArtistMixes();
+    if (!context.mounted) return;
+    final searchCtrl = TextEditingController();
+    var query = '';
+
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: t.surface,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          final filtered = query.isEmpty
+              ? allMixes
+              : allMixes
+                  .where((m) => m.artist.toLowerCase().contains(query))
+                  .toList();
+
+          return FractionallySizedBox(
+            heightFactor: 0.82,
+            child: SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 38,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: t.border,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'Mixes por artista',
+                          style: t.headingFont(TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                            color: t.textPrimary,
+                          )),
+                        ),
+                        Text(
+                          '${allMixes.length} artistas',
+                          style: t.monoFont(TextStyle(
+                            fontSize: 11,
+                            color: t.textMuted,
+                          )),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: searchCtrl,
+                      autofocus: true,
+                      style: t.bodyFont(TextStyle(color: t.textPrimary, fontSize: 14)),
+                      onChanged: (v) => setSheetState(() => query = v.trim().toLowerCase()),
+                      decoration: InputDecoration(
+                        hintText: 'Buscar artista en tu biblioteca...',
+                        hintStyle: TextStyle(color: t.textMuted, fontSize: 13),
+                        prefixIcon: Icon(Icons.search_rounded, color: t.textMuted, size: 19),
+                        suffixIcon: query.isNotEmpty
+                            ? IconButton(
+                                icon: Icon(Icons.close_rounded, color: t.textMuted, size: 18),
+                                onPressed: () {
+                                  searchCtrl.clear();
+                                  setSheetState(() => query = '');
+                                },
+                              )
+                            : null,
+                        filled: true,
+                        fillColor: t.bg,
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(vertical: 11),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide(color: t.border),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide(color: t.border),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide(color: t.primary),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Expanded(
+                      child: filtered.isEmpty
+                          ? Center(
+                              child: Text(
+                                'Sin artistas encontrados para "$query".',
+                                style: t.bodyFont(TextStyle(color: t.textMuted, fontSize: 13)),
+                              ),
+                            )
+                          : ListView.separated(
+                              itemCount: filtered.length,
+                              separatorBuilder: (_, _) => Divider(color: t.border, height: 1),
+                              itemBuilder: (_, i) {
+                                final mix = filtered[i];
+                                return ListTile(
+                                  contentPadding:
+                                      const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                                  leading: ClipRRect(
+                                    borderRadius: BorderRadius.circular(10),
+                                    child: CachedNetworkImage(
+                                      imageUrl: mix.thumbnailUrl,
+                                      width: 48,
+                                      height: 48,
+                                      memCacheWidth: 120,
+                                      memCacheHeight: 120,
+                                      fit: BoxFit.cover,
+                                      errorWidget: (_, _, _) => Container(
+                                        width: 48,
+                                        height: 48,
+                                        color: t.bg,
+                                        child: Icon(Icons.person_rounded, color: t.textMuted),
+                                      ),
+                                    ),
+                                  ),
+                                  title: Text(
+                                    mix.artist,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: t.headingFont(TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w700,
+                                      color: t.textPrimary,
+                                    )),
+                                  ),
+                                  subtitle: Text(
+                                    mix.subtitle,
+                                    style: t.bodyFont(TextStyle(fontSize: 12, color: t.textMuted)),
+                                  ),
+                                  trailing: Icon(Icons.play_arrow_rounded, color: t.primary),
+                                  onTap: () {
+                                    Navigator.pop(ctx);
+                                    audio.playFromList(mix.tracks, 0);
+                                    widget.onOpenPlayer();
+                                  },
+                                );
+                              },
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    searchCtrl.dispose();
   }
 }
 
@@ -630,4 +1121,5 @@ class _StaggeredEntranceState extends State<_StaggeredEntrance> {
       ),
     );
   }
+
 }

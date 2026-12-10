@@ -8,6 +8,7 @@
 
     <application
         android:label="The Final Music"
+        android:allowBackup="false"
         android:networkSecurityConfig="@xml/network_security_config"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">

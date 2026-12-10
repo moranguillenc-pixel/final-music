@@ -37,6 +37,7 @@ class TrackItem {
     String? thumbnailUrl,
     int? position,
     String? localPath,
+    bool clearLocalPath = false,
     double? loudnessDb,
   }) {
     return TrackItem(
@@ -46,7 +47,7 @@ class TrackItem {
       durationSeconds: durationSeconds ?? this.durationSeconds,
       thumbnailUrl: thumbnailUrl ?? this.thumbnailUrl,
       position: position ?? this.position,
-      localPath: localPath ?? this.localPath,
+      localPath: clearLocalPath ? null : (localPath ?? this.localPath),
       loudnessDb: loudnessDb ?? this.loudnessDb,
     );
   }
@@ -74,6 +75,68 @@ class TrackItem {
         localPath: map['local_path'] as String?,
         loudnessDb: (map['loudness_db'] as num?)?.toDouble(),
       );
+}
+
+class PlaylistMeta {
+  final String id;
+  final String title;
+  final String thumbnailUrl;
+  final bool isEditable;
+  final int createdAt;
+
+  const PlaylistMeta({
+    required this.id,
+    required this.title,
+    this.thumbnailUrl = '',
+    this.isEditable = false,
+    this.createdAt = 0,
+  });
+
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'title': title,
+        'thumbnail_url': thumbnailUrl,
+        'is_editable': isEditable ? 1 : 0,
+        'created_at': createdAt,
+      };
+
+  factory PlaylistMeta.fromMap(Map<String, dynamic> map) => PlaylistMeta(
+        id: map['id'] as String,
+        title: map['title'] as String? ?? 'Playlist',
+        thumbnailUrl: map['thumbnail_url'] as String? ?? '',
+        isEditable: (map['is_editable'] as int? ?? 0) == 1,
+        createdAt: map['created_at'] as int? ?? 0,
+      );
+}
+
+class PlaylistSearchItem {
+  final String playlistId;
+  final String title;
+  final String author;
+  final String trackCountText;
+  final String thumbnailUrl;
+
+  const PlaylistSearchItem({
+    required this.playlistId,
+    required this.title,
+    required this.author,
+    required this.trackCountText,
+    required this.thumbnailUrl,
+  });
+}
+
+class ArtistMix {
+  final String artist;
+  final String subtitle;
+  final String thumbnailUrl;
+  final List<TrackItem> tracks;
+
+  const ArtistMix({
+    required this.artist,
+    required this.subtitle,
+    required this.thumbnailUrl,
+    required this.tracks,
+  });
 }
 
 class LyricLine {

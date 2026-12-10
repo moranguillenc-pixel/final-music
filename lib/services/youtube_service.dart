@@ -37,18 +37,21 @@ class PlaylistFetchResult {
   final int unavailableCount;
   final int duplicateCount;
   final int pagesFetched;
+  final String? playlistTitle;
 
   const PlaylistFetchResult({
     required this.tracks,
     required this.unavailableCount,
     required this.duplicateCount,
     required this.pagesFetched,
+    this.playlistTitle,
   });
 }
 
 class _BrowseExtractStats {
   int unavailableCount = 0;
   int duplicateCount = 0;
+  String? playlistTitle;
 }
 
 class YoutubeService {
@@ -470,9 +473,14 @@ class YoutubeService {
     'KSSUz74JHTg',
   };
 
-  Future<PlaylistFetchResult> fetchPlaylistTracks(String playlistIdOrUrl) async {
+  String extractPlaylistId(String raw) => _extractPlaylistId(raw);
+
+  Future<PlaylistFetchResult> fetchPlaylistTracks(
+    String playlistIdOrUrl, {
+    int maxPages = 40,
+  }) async {
     final id = _extractPlaylistId(playlistIdOrUrl);
-    final innerTubeResult = await _fetchPlaylistViaInnerTube(id);
+    final innerTubeResult = await _fetchPlaylistViaInnerTube(id, maxPages: maxPages);
     if (innerTubeResult.tracks.isNotEmpty) {
       return innerTubeResult;
     }
@@ -558,7 +566,10 @@ class YoutubeService {
     );
   }
 
-  Future<PlaylistFetchResult> _fetchPlaylistViaInnerTube(String playlistId) async {
+  Future<PlaylistFetchResult> _fetchPlaylistViaInnerTube(
+    String playlistId, {
+    int maxPages = 40,
+  }) async {
     final browseId = playlistId.startsWith('VL') ? playlistId : 'VL$playlistId';
     const ctx = {
       'client': {'clientName': 'WEB', 'clientVersion': '2.20250101.00.00'},
@@ -574,7 +585,7 @@ class YoutubeService {
     });
 
     var pagesFetched = 0;
-    for (var page = 0; page < 40; page++) {
+    for (var page = 0; page < maxPages; page++) {
       pagesFetched++;
       final tokens = <String>[];
       _extractBrowseNodes(data, list, seenVideoIds, tokens, stats);
@@ -593,11 +604,17 @@ class YoutubeService {
       '[CARLITOS_SYNC] InnerTube pages=$pagesFetched tracks=${list.length} '
       'unavailable=${stats.unavailableCount} duplicates=${stats.duplicateCount}',
     );
+    final sample = list
+        .take(3)
+        .map((t) => '${t.title} (${t.videoId})=${t.durationSeconds}s [${t.formattedDuration}]')
+        .join(' | ');
+    debugPrint('[CARLITOS_SYNC] sample(3): $sample');
     return PlaylistFetchResult(
       tracks: list,
       unavailableCount: stats.unavailableCount,
       duplicateCount: stats.duplicateCount,
       pagesFetched: pagesFetched,
+      playlistTitle: stats.playlistTitle,
     );
   }
 
@@ -650,6 +667,86 @@ class YoutubeService {
     throw lastError ?? Exception('Error de red en /youtubei/v1/browse');
   }
 
+  int _parseLengthSeconds(
+    dynamic rawLengthSeconds,
+    dynamic rawLengthText,
+    dynamic fallbackOverlayNode,
+  ) {
+    // 1. lengthSeconds (int or numeric String)
+    if (rawLengthSeconds is int && rawLengthSeconds > 0) {
+      return rawLengthSeconds;
+    }
+    if (rawLengthSeconds is String) {
+      final parsedInt = int.tryParse(rawLengthSeconds.trim()) ?? 0;
+      if (parsedInt > 0) return parsedInt;
+    }
+
+    // 2. lengthText['simpleText'] and 3. lengthText['runs'][0]['text'] / joined
+    if (rawLengthText is Map) {
+      final simple = rawLengthText['simpleText'] as String?;
+      if (simple != null) {
+        final parsed = _parseDurationStr(simple);
+        if (parsed > 0) return parsed;
+      }
+      final runs = rawLengthText['runs'] as List?;
+      if (runs != null && runs.isNotEmpty) {
+        final firstText = (runs.first as Map?)?['text'] as String? ?? '';
+        final parsedFirst = _parseDurationStr(firstText);
+        if (parsedFirst > 0) return parsedFirst;
+        final joined = runs.map((e) => (e as Map?)?['text'] ?? '').join();
+        final parsedJoined = _parseDurationStr(joined);
+        if (parsedJoined > 0) return parsedJoined;
+      }
+    } else if (rawLengthText is String) {
+      final parsed = _parseDurationStr(rawLengthText);
+      if (parsed > 0) return parsed;
+    }
+
+    // 4. Thumbnail badge / overlay text fallback (used by lockupViewModel)
+    return _extractDurationFromNode(fallbackOverlayNode);
+  }
+
+  int _extractDurationFromNode(dynamic node) {
+    if (node is Map) {
+      if (node.containsKey('thumbnailBadgeViewModel')) {
+        final txt = (node['thumbnailBadgeViewModel'] as Map?)?['text'] as String?;
+        if (txt != null) {
+          final parsed = _parseDurationStr(txt);
+          if (parsed > 0) return parsed;
+        }
+      }
+      if (node.containsKey('text') && node['text'] is String) {
+        final parsed = _parseDurationStr(node['text'] as String);
+        if (parsed > 0) return parsed;
+      }
+      for (final v in node.values) {
+        final found = _extractDurationFromNode(v);
+        if (found > 0) return found;
+      }
+    } else if (node is List) {
+      for (final v in node) {
+        final found = _extractDurationFromNode(v);
+        if (found > 0) return found;
+      }
+    }
+    return 0;
+  }
+
+  String _extractTextField(dynamic field) {
+    if (field is String) return field;
+    if (field is Map) {
+      final simple = field['simpleText'] as String?;
+      if (simple != null && simple.isNotEmpty) return simple;
+      final content = field['content'] as String?;
+      if (content != null && content.isNotEmpty) return content;
+      final runs = field['runs'] as List?;
+      if (runs != null) {
+        return runs.map((e) => (e as Map)['text'] ?? '').join();
+      }
+    }
+    return '';
+  }
+
   void _extractBrowseNodes(
     dynamic node,
     List<TrackItem> out,
@@ -658,6 +755,17 @@ class YoutubeService {
     _BrowseExtractStats stats,
   ) {
     if (node is Map) {
+      if (stats.playlistTitle == null) {
+        if (node.containsKey('pageHeaderViewModel')) {
+          final t = _extractTextField(
+            ((node['pageHeaderViewModel'] as Map?)?['title'] as Map?)?['dynamicTextViewModel']?['text'],
+          ).trim();
+          if (t.isNotEmpty) stats.playlistTitle = t;
+        } else if (node.containsKey('playlistHeaderRenderer')) {
+          final t = _extractTextField((node['playlistHeaderRenderer'] as Map?)?['title']).trim();
+          if (t.isNotEmpty) stats.playlistTitle = t;
+        }
+      }
       if (node.containsKey('lockupViewModel')) {
         final vm = node['lockupViewModel'] as Map?;
         final vid = vm?['contentId'] as String?;
@@ -672,6 +780,11 @@ class YoutubeService {
             artist = ((parts.first as Map?)?['text'] as Map?)?['content'] as String? ?? '';
           }
         }
+        final dur = _parseLengthSeconds(
+          vm?['lengthSeconds'],
+          vm?['lengthText'],
+          vm?['contentImage'],
+        );
         if (vid == null || !_validIdRegex.hasMatch(vid) || _isUnavailableTitle(title)) {
           stats.unavailableCount++;
         } else {
@@ -679,7 +792,7 @@ class YoutubeService {
             videoId: vid,
             title: title,
             artist: artist,
-            durationSeconds: 0,
+            durationSeconds: dur,
             thumbnailUrl: 'https://i.ytimg.com/vi/$vid/hqdefault.jpg',
             position: out.length,
           );
@@ -695,14 +808,13 @@ class YoutubeService {
         final r = node['playlistVideoRenderer'] as Map?;
         final vid = r?['videoId'] as String?;
         final isPlayable = r?['isPlayable'] as bool? ?? true;
-        final titleRuns = (r?['title'] as Map?)?['runs'] as List?;
-        final titleSimple = (r?['title'] as Map?)?['simpleText'] as String? ?? '';
-        final title = titleRuns != null
-            ? titleRuns.map((e) => (e as Map)['text'] ?? '').join()
-            : titleSimple;
-        final artistRuns = (r?['shortBylineText'] as Map?)?['runs'] as List?;
-        final artist = artistRuns?.map((e) => (e as Map)['text'] ?? '').join() ?? '';
-        final dur = int.tryParse('${r?['lengthSeconds'] ?? 0}') ?? 0;
+        final title = _extractTextField(r?['title']);
+        final artist = _extractTextField(r?['shortBylineText']);
+        final dur = _parseLengthSeconds(
+          r?['lengthSeconds'],
+          r?['lengthText'],
+          r?['thumbnailOverlays'],
+        );
         if (!isPlayable ||
             vid == null ||
             !_validIdRegex.hasMatch(vid) ||
@@ -918,7 +1030,7 @@ class YoutubeService {
   }
 
   int _parseDurationStr(String raw) {
-    final m = RegExp(r'^(\d+):(\d{2})(?::(\d{2}))?$').firstMatch(raw.trim());
+    final m = RegExp(r'^(\d+):(\d{1,2})(?::(\d{1,2}))?$').firstMatch(raw.trim());
     if (m == null) return 0;
     if (m.group(3) != null) {
       return int.parse(m.group(1)!) * 3600 + int.parse(m.group(2)!) * 60 + int.parse(m.group(3)!);
@@ -958,7 +1070,337 @@ class YoutubeService {
       throw const YoutubeApiUnauthorizedException();
     }
     if (resp.statusCode < 200 || resp.statusCode >= 300) {
-      throw Exception('YouTube Data API (${resp.statusCode}): ${resp.body}');
+      throw Exception(_formatApiError('insert', resp.statusCode, resp.body));
+    }
+  }
+
+  String _formatApiError(String op, int statusCode, String rawBody) {
+    try {
+      final decoded = jsonDecode(rawBody);
+      if (decoded is Map) {
+        final err = decoded['error'];
+        final msg = (err is Map ? err['message'] : err)?.toString().trim() ?? '';
+        if (msg.isNotEmpty) {
+          final safeMsg = msg.length > 160 ? msg.substring(0, 160) : msg;
+          return 'YouTube Data API $op ($statusCode): $safeMsg';
+        }
+      }
+    } catch (_) {}
+    return 'YouTube Data API $op (HTTP $statusCode)';
+  }
+
+  /// Removes a video from a YouTube playlist without paginating the full list:
+  /// 1) GET /playlistItems?part=id&playlistId=...&videoId=... (1 quota unit)
+  /// 2) DELETE /playlistItems?id={playlistItemId} (50 quota units)
+  Future<void> removeVideoFromPlaylist({
+    required String playlistId,
+    required String videoId,
+    required String accessToken,
+  }) async {
+    final cleanPlaylistId = _extractPlaylistId(playlistId);
+    final safeId = _safeVideoId(videoId);
+    final headers = {'Authorization': 'Bearer $accessToken'};
+
+    final listUri = Uri.https(
+      'www.googleapis.com',
+      '/youtube/v3/playlistItems',
+      {
+        'part': 'id',
+        'playlistId': cleanPlaylistId,
+        'videoId': safeId,
+        'maxResults': '5',
+      },
+    );
+    final listResp = await _http
+        .get(listUri, headers: headers)
+        .timeout(const Duration(seconds: 12));
+
+    if (listResp.statusCode == 401 ||
+        (listResp.statusCode == 403 && listResp.body.contains('invalid_token'))) {
+      throw const YoutubeApiUnauthorizedException();
+    }
+    if (listResp.statusCode < 200 || listResp.statusCode >= 300) {
+      throw Exception(_formatApiError('list', listResp.statusCode, listResp.body));
+    }
+
+    final decoded = jsonDecode(listResp.body) as Map<String, dynamic>;
+    final items = decoded['items'] as List<dynamic>? ?? const [];
+    if (items.isEmpty) return;
+
+    final playlistItemId = (items.first as Map<String, dynamic>)['id'] as String?;
+    if (playlistItemId == null || playlistItemId.isEmpty) return;
+
+    final delUri = Uri.https(
+      'www.googleapis.com',
+      '/youtube/v3/playlistItems',
+      {'id': playlistItemId},
+    );
+    final delResp = await _http
+        .delete(delUri, headers: headers)
+        .timeout(const Duration(seconds: 12));
+
+    if (delResp.statusCode == 401 ||
+        (delResp.statusCode == 403 && delResp.body.contains('invalid_token'))) {
+      throw const YoutubeApiUnauthorizedException();
+    }
+    if (delResp.statusCode < 200 || delResp.statusCode >= 300) {
+      throw Exception(_formatApiError('delete', delResp.statusCode, delResp.body));
+    }
+  }
+
+  /// Searches public playlists via InnerTube /youtubei/v1/search (0 Data API quota).
+  /// Uses raw `EgIQAw==` (non-URL-encoded) in the JSON body to filter playlists.
+  Future<List<PlaylistSearchItem>> searchPlaylists(String rawQuery) async {
+    final query = rawQuery.trim();
+    if (query.isEmpty) return const [];
+
+    final resp = await _http
+        .post(
+          Uri.parse('https://www.youtube.com/youtubei/v1/search?prettyPrint=false'),
+          headers: const {
+            'Content-Type': 'application/json',
+            'User-Agent': 'Mozilla/5.0',
+          },
+          body: jsonEncode({
+            'context': {
+              'client': {
+                'clientName': 'WEB',
+                'clientVersion': '2.20250101.00.00',
+                'hl': 'es',
+                'gl': 'PE',
+              },
+            },
+            'query': query,
+            'params': 'EgIQAw==',
+          }),
+        )
+        .timeout(const Duration(seconds: 12));
+
+    if (resp.statusCode != 200) {
+      throw Exception('Error buscando playlists (HTTP ${resp.statusCode})');
+    }
+
+    final data = jsonDecode(resp.body) as Map<String, dynamic>;
+    final out = <PlaylistSearchItem>[];
+    final seen = <String>{};
+    _extractPlaylistSearchNodes(data, out, seen);
+    return out;
+  }
+
+  void _extractPlaylistSearchNodes(
+    dynamic node,
+    List<PlaylistSearchItem> out,
+    Set<String> seen,
+  ) {
+    if (out.length >= 20) return;
+    if (node is Map) {
+      if (node.containsKey('playlistRenderer')) {
+        final r = node['playlistRenderer'] as Map?;
+        final pid = r?['playlistId'] as String?;
+        if (pid != null && pid.isNotEmpty && seen.add(pid)) {
+          final title = _extractTextField(r?['title']).trim();
+          final author = _extractTextField(r?['shortBylineText']).trim();
+          final count = '${r?['videoCount'] ?? ''}';
+          final thumbs =
+              ((r?['thumbnails'] as List?)?.firstOrNull as Map?)?['thumbnails'] as List?;
+          final thumbUrl = (thumbs != null && thumbs.isNotEmpty)
+              ? ((thumbs.last as Map)['url'] as String? ?? '')
+              : '';
+          if (title.isNotEmpty) {
+            out.add(PlaylistSearchItem(
+              playlistId: pid,
+              title: title,
+              author: author.isNotEmpty ? author : 'YouTube',
+              trackCountText: count.isNotEmpty ? '$count canciones' : 'Playlist',
+              thumbnailUrl: thumbUrl,
+            ));
+          }
+        }
+      } else if (node.containsKey('lockupViewModel')) {
+        final vm = node['lockupViewModel'] as Map?;
+        final contentType = vm?['contentType'] as String? ?? '';
+        final pid = vm?['contentId'] as String?;
+        if (pid != null &&
+            pid.isNotEmpty &&
+            (contentType.contains('PLAYLIST') ||
+                pid.startsWith('PL') ||
+                pid.startsWith('OLAK')) &&
+            seen.add(pid)) {
+          final meta = (vm?['metadata'] as Map?)?['lockupMetadataViewModel'] as Map?;
+          final title = _extractTextField(meta?['title']).trim();
+          var author = '';
+          final rows = ((meta?['metadata'] as Map?)?['contentMetadataViewModel']
+              as Map?)?['metadataRows'] as List?;
+          if (rows != null && rows.isNotEmpty) {
+            final parts = (rows.first as Map?)?['metadataParts'] as List?;
+            if (parts != null && parts.isNotEmpty) {
+              author = _extractTextField((parts.first as Map?)?['text']).trim();
+            }
+          }
+          final thumbUrl = _extractFirstThumbUrl(vm?['contentImage']);
+          final badge = _extractBadgeText(vm?['contentImage']);
+          if (title.isNotEmpty) {
+            out.add(PlaylistSearchItem(
+              playlistId: pid,
+              title: title,
+              author: author.isNotEmpty ? author : 'YouTube',
+              trackCountText: badge.isNotEmpty ? badge : 'Playlist',
+              thumbnailUrl: thumbUrl,
+            ));
+          }
+        }
+      }
+      for (final v in node.values) {
+        _extractPlaylistSearchNodes(v, out, seen);
+      }
+    } else if (node is List) {
+      for (final v in node) {
+        _extractPlaylistSearchNodes(v, out, seen);
+      }
+    }
+  }
+
+  String _extractFirstThumbUrl(dynamic node) {
+    if (node is Map) {
+      final url = node['url'];
+      if (url is String && url.startsWith('http')) return url;
+      for (final v in node.values) {
+        final found = _extractFirstThumbUrl(v);
+        if (found.isNotEmpty) return found;
+      }
+    } else if (node is List) {
+      for (final v in node.reversed) {
+        final found = _extractFirstThumbUrl(v);
+        if (found.isNotEmpty) return found;
+      }
+    }
+    return '';
+  }
+
+  String _extractBadgeText(dynamic node) {
+    if (node is Map) {
+      if (node.containsKey('thumbnailBadgeViewModel')) {
+        final txt = (node['thumbnailBadgeViewModel'] as Map?)?['text'] as String?;
+        if (txt != null && txt.trim().isNotEmpty) return txt.trim();
+      }
+      for (final v in node.values) {
+        final found = _extractBadgeText(v);
+        if (found.isNotEmpty) return found;
+      }
+    } else if (node is List) {
+      for (final v in node) {
+        final found = _extractBadgeText(v);
+        if (found.isNotEmpty) return found;
+      }
+    }
+    return '';
+  }
+
+  /// Fetches recommended tracks via InnerTube `/youtubei/v1/next` (0 Data API quota).
+  /// Strict 4s timeout per request and falls back from `RDAMVM<id>` to `RD<id>`
+  /// and then to the next seed if empty.
+  Future<List<TrackItem>> fetchRecommendedTracks(
+    List<String> seedVideoIds, {
+    Set<String> excludeIds = const {},
+    int limit = 16,
+  }) async {
+    final out = <TrackItem>[];
+    final seen = <String>{...excludeIds};
+
+    for (final rawSeed in seedVideoIds.take(4)) {
+      if (out.length >= limit) break;
+      if (!_validIdRegex.hasMatch(rawSeed)) continue;
+
+      final candidates = ['RDAMVM$rawSeed', 'RD$rawSeed'];
+      for (final mixPlaylistId in candidates) {
+        if (out.length >= limit) break;
+        try {
+          final isYtm = mixPlaylistId.startsWith('RDAMVM');
+          final uri = Uri.parse(
+            isYtm
+                ? 'https://music.youtube.com/youtubei/v1/next?prettyPrint=false'
+                : 'https://www.youtube.com/youtubei/v1/next?prettyPrint=false',
+          );
+          final resp = await _http
+              .post(
+                uri,
+                headers: {
+                  'Content-Type': 'application/json',
+                  'User-Agent': 'Mozilla/5.0',
+                  if (isYtm) 'Origin': 'https://music.youtube.com',
+                  if (isYtm) 'Referer': 'https://music.youtube.com/',
+                },
+                body: jsonEncode({
+                  'context': {
+                    'client': isYtm
+                        ? {
+                            'clientName': 'WEB_REMIX',
+                            'clientVersion': '1.20250101.01.00',
+                            'hl': 'es',
+                            'gl': 'PE',
+                          }
+                        : {
+                            'clientName': 'WEB',
+                            'clientVersion': '2.20250101.00.00',
+                            'hl': 'es',
+                            'gl': 'PE',
+                          },
+                  },
+                  'videoId': rawSeed,
+                  'playlistId': mixPlaylistId,
+                  'isAudioOnly': true,
+                }),
+              )
+              .timeout(const Duration(seconds: 4));
+
+          if (resp.statusCode != 200) continue;
+          final data = jsonDecode(resp.body) as Map<String, dynamic>;
+          final before = out.length;
+          _extractNextRecommendations(data, out, seen, limit);
+          if (out.length > before) break;
+        } catch (e) {
+          debugPrint('[CARLITOS_REC] $mixPlaylistId timeout/err: $e');
+        }
+      }
+    }
+
+    return out;
+  }
+
+  void _extractNextRecommendations(
+    dynamic node,
+    List<TrackItem> out,
+    Set<String> seen,
+    int limit,
+  ) {
+    if (out.length >= limit) return;
+    if (node is Map) {
+      if (node.containsKey('playlistPanelVideoRenderer')) {
+        final r = node['playlistPanelVideoRenderer'] as Map?;
+        final vid = r?['videoId'] as String?;
+        if (vid != null && _validIdRegex.hasMatch(vid) && seen.add(vid)) {
+          final title = _extractTextField(r?['title']).trim();
+          final artist = _extractTextField(r?['shortBylineText']).trim();
+          final dur = _parseDurationStr(_extractTextField(r?['lengthText']));
+          if (title.isNotEmpty && !_isUnavailableTitle(title)) {
+            out.add(TrackItem(
+              videoId: vid,
+              title: title,
+              artist: artist,
+              durationSeconds: dur,
+              thumbnailUrl: 'https://i.ytimg.com/vi/$vid/hqdefault.jpg',
+              position: out.length,
+            ));
+          }
+        }
+      }
+      for (final v in node.values) {
+        _extractNextRecommendations(v, out, seen, limit);
+      }
+    } else if (node is List) {
+      for (final v in node) {
+        _extractNextRecommendations(v, out, seen, limit);
+      }
     }
   }
 

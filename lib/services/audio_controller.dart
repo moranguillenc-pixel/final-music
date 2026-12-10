@@ -101,11 +101,35 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
   bool _pausedByInterruption = false;
   List<WrappedSongStat> cachedRecent = [];
   List<WrappedSongStat> cachedTop = [];
+  List<ArtistMix> cachedMixes = const [];
+  List<TrackItem> cachedRecommendations = const [];
+  bool isLoadingRecommendations = false;
+  bool _recommendationsLoaded = false;
   bool _statsLoaded = false;
 
   final List<StreamSubscription<dynamic>> _subs = [];
 
   final YoutubeAuthProvider ytAuth;
+
+  List<PlaylistMeta> playlists = const [
+    PlaylistMeta(
+      id: DatabaseService.defaultPlaylistId,
+      title: 'Yo',
+      isEditable: true,
+    ),
+  ];
+  String activePlaylistId = DatabaseService.defaultPlaylistId;
+
+  PlaylistMeta get activePlaylist => playlists.firstWhere(
+        (p) => p.id == activePlaylistId,
+        orElse: () => const PlaylistMeta(
+          id: DatabaseService.defaultPlaylistId,
+          title: 'Yo',
+          isEditable: true,
+        ),
+      );
+
+  bool get isActivePlaylistEditable => activePlaylist.isEditable;
 
   AudioController({
     required this.db,
@@ -128,17 +152,135 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
     _appInForeground = state == AppLifecycleState.resumed;
   }
 
+  static String _primaryArtistName(String raw) {
+    var cleaned = raw
+        .replaceAll(RegExp(r'\s*-\s*Topic$', caseSensitive: false), '')
+        .replaceAll(RegExp(r'\bVEVO\b', caseSensitive: false), '')
+        .replaceAll(RegExp(r'\bOfficial\b', caseSensitive: false), '')
+        .trim();
+    final splitMatch = RegExp(
+      r'\s*(?:,|&|\bft\.?|\bfeat\.?|\bfeaturing\b|\bx\b)\s*',
+      caseSensitive: false,
+    ).firstMatch(cleaned);
+    if (splitMatch != null && splitMatch.start > 0) {
+      cleaned = cleaned.substring(0, splitMatch.start).trim();
+    }
+    return cleaned;
+  }
+
+  List<ArtistMix> _buildArtistMixes(
+    List<TrackItem> sourceTracks,
+    List<WrappedSongStat> topSongs, {
+    int minTracks = 4,
+    int? maxCount = 6,
+  }) {
+    final grouped = <String, List<TrackItem>>{};
+    final displayNames = <String, String>{};
+
+    for (final tr in sourceTracks) {
+      final primary = _primaryArtistName(tr.artist);
+      if (primary.isEmpty || primary.toLowerCase() == 'youtube music') continue;
+      final key = primary.toLowerCase();
+      displayNames.putIfAbsent(key, () => primary);
+      grouped.putIfAbsent(key, () => []).add(tr);
+    }
+
+    final artistPlayBoost = <String, int>{};
+    for (final s in topSongs) {
+      final key = _primaryArtistName(s.artist).toLowerCase();
+      if (key.isEmpty) continue;
+      artistPlayBoost[key] = (artistPlayBoost[key] ?? 0) + s.plays;
+    }
+
+    final mixes = <ArtistMix>[];
+    for (final entry in grouped.entries) {
+      if (entry.value.length < minTracks) continue;
+      final tracks = entry.value;
+      final name = displayNames[entry.key] ?? tracks.first.displayArtist;
+      mixes.add(ArtistMix(
+        artist: name,
+        subtitle: '${tracks.length} ${tracks.length == 1 ? 'canción' : 'canciones'}',
+        thumbnailUrl: tracks.first.thumbnailUrl,
+        tracks: tracks,
+      ));
+    }
+
+    mixes.sort((a, b) {
+      final aKey = a.artist.toLowerCase();
+      final bKey = b.artist.toLowerCase();
+      final aScore = (artistPlayBoost[aKey] ?? 0) * 3 + a.tracks.length;
+      final bScore = (artistPlayBoost[bKey] ?? 0) * 3 + b.tracks.length;
+      return bScore.compareTo(aScore);
+    });
+
+    if (maxCount != null) {
+      return mixes.take(maxCount).toList();
+    }
+    return mixes;
+  }
+
+  /// Returns mixes for every artist in "Yo" (cleaning " - Topic" and without
+  /// the 4-track floor) so the user can search and launch any artist mix.
+  Future<List<ArtistMix>> loadAllArtistMixes() async {
+    final yoTracks = activePlaylistId == DatabaseService.defaultPlaylistId
+        ? allTracks
+        : await db.loadTracks(DatabaseService.defaultPlaylistId);
+    return _buildArtistMixes(
+      yoTracks,
+      cachedTop,
+      minTracks: 1,
+      maxCount: null,
+    );
+  }
+
   Future<void> refreshHomeStats({bool force = false}) async {
     if (_statsLoaded && !force) return;
     try {
       final rec = await db.getRecentTracks(limit: 8);
       final wr = await db.getWrappedStats();
+      final yoTracks = activePlaylistId == DatabaseService.defaultPlaylistId
+          ? allTracks
+          : await db.loadTracks(DatabaseService.defaultPlaylistId);
       cachedRecent = rec;
       cachedTop = wr.topSongs;
+      cachedMixes = _buildArtistMixes(yoTracks, wr.topSongs);
       _statsLoaded = true;
       notifyListeners();
+      unawaited(refreshRecommendations(force: force));
     } catch (e) {
       debugPrint('[CARLITOS_ERR] refreshHomeStats: $e');
+    }
+  }
+
+  Future<void> refreshRecommendations({bool force = false}) async {
+    if (settings.dataSaver && !force) return;
+    if (_recommendationsLoaded && !force) return;
+    if (isLoadingRecommendations) return;
+
+    final seeds = <String>[
+      for (final s in cachedTop) s.videoId,
+      for (final s in cachedRecent) s.videoId,
+      for (final t in allTracks.take(4)) t.videoId,
+    ];
+    final uniqueSeeds = seeds.toSet().take(4).toList();
+    if (uniqueSeeds.isEmpty) return;
+
+    isLoadingRecommendations = true;
+    notifyListeners();
+    try {
+      final exclude = allTracks.map((t) => t.videoId).toSet();
+      final fetched = await yt.fetchRecommendedTracks(
+        uniqueSeeds,
+        excludeIds: exclude,
+        limit: 16,
+      );
+      cachedRecommendations = fetched;
+      _recommendationsLoaded = true;
+    } catch (e) {
+      debugPrint('[CARLITOS_ERR] refreshRecommendations: $e');
+    } finally {
+      isLoadingRecommendations = false;
+      notifyListeners();
     }
   }
 
@@ -321,6 +463,11 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
       final t = currentTrack;
       if (t != null && v > Duration.zero) {
         mediaHandler?.syncTrack(t, v);
+        if (t.durationSeconds <= 0 && v.inSeconds > 0) {
+          final secs = v.inSeconds;
+          _updateTrackInLists(t.videoId, (item) => item.copyWith(durationSeconds: secs));
+          unawaited(db.updateTrackDuration(t.videoId, secs));
+        }
       }
       notifyListeners();
     }));
@@ -476,7 +623,8 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
       eqGains = savedGains.map((e) => double.tryParse(e) ?? 0.0).toList();
     }
 
-    allTracks = await db.loadTracks(DatabaseService.defaultPlaylistId);
+    playlists = await db.loadPlaylists();
+    allTracks = await db.loadTracks(activePlaylistId);
     final savedSort = prefs.getInt('sort_mode') ?? SortMode.oldest.index;
     sortMode = SortMode.values[savedSort.clamp(0, SortMode.values.length - 1)];
 
@@ -631,10 +779,99 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
     displayTracks = list;
   }
 
+  Future<void> switchPlaylist(String playlistId) async {
+    if (activePlaylistId == playlistId) return;
+    activePlaylistId = playlistId;
+    allTracks = await db.loadTracks(playlistId);
+    _rebuildDisplayTracks(reshuffle: sortMode == SortMode.shuffled);
+    notifyListeners();
+  }
+
   Future<({int count, int unavailableCount, int duplicateCount, String? error})>
-      syncPlaylist([
-    String playlistUrlOrId = DatabaseService.defaultPlaylistId,
-  ]) async {
+      addExternalPlaylist(String playlistUrlOrId, {String? customTitle}) async {
+    final targetId = yt.extractPlaylistId(playlistUrlOrId);
+    if (targetId.isEmpty) {
+      return (
+        count: 0,
+        unavailableCount: 0,
+        duplicateCount: 0,
+        error: 'URL o ID de playlist inválido',
+      );
+    }
+    if (targetId == DatabaseService.defaultPlaylistId) {
+      await switchPlaylist(DatabaseService.defaultPlaylistId);
+      return syncPlaylist(DatabaseService.defaultPlaylistId);
+    }
+    if (isSyncing) {
+      return (count: allTracks.length, unavailableCount: 0, duplicateCount: 0, error: null);
+    }
+    isSyncing = true;
+    notifyListeners();
+    try {
+      final fetched = await yt.fetchPlaylistTracks(targetId);
+      if (fetched.tracks.isEmpty) {
+        return (
+          count: 0,
+          unavailableCount: fetched.unavailableCount,
+          duplicateCount: fetched.duplicateCount,
+          error: 'La playlist está vacía o es privada',
+        );
+      }
+      final title = (customTitle != null && customTitle.trim().isNotEmpty)
+          ? customTitle.trim()
+          : (fetched.playlistTitle?.trim().isNotEmpty == true
+              ? fetched.playlistTitle!.trim()
+              : 'Playlist externa');
+      await db.upsertPlaylist(PlaylistMeta(
+        id: targetId,
+        title: title,
+        thumbnailUrl: fetched.tracks.first.thumbnailUrl,
+        isEditable: false,
+        createdAt: DateTime.now().millisecondsSinceEpoch,
+      ));
+      await db.saveTracks(targetId, fetched.tracks);
+      playlists = await db.loadPlaylists();
+      activePlaylistId = targetId;
+      allTracks = await db.loadTracks(targetId);
+      _rebuildDisplayTracks(reshuffle: sortMode == SortMode.shuffled);
+      return (
+        count: allTracks.length,
+        unavailableCount: fetched.unavailableCount,
+        duplicateCount: fetched.duplicateCount,
+        error: null,
+      );
+    } catch (e) {
+      return (count: 0, unavailableCount: 0, duplicateCount: 0, error: '$e');
+    } finally {
+      isSyncing = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> removeExternalPlaylist(String playlistId) async {
+    if (playlistId == DatabaseService.defaultPlaylistId) return;
+    await db.deletePlaylist(playlistId);
+    playlists = await db.loadPlaylists();
+    if (activePlaylistId == playlistId) {
+      activePlaylistId = DatabaseService.defaultPlaylistId;
+      allTracks = await db.loadTracks(activePlaylistId);
+      _rebuildDisplayTracks(reshuffle: sortMode == SortMode.shuffled);
+    }
+    notifyListeners();
+  }
+
+  Future<({int count, int unavailableCount, int duplicateCount, String? error})>
+      syncPlaylist([String? playlistUrlOrId]) async {
+    final targetId = (playlistUrlOrId != null && playlistUrlOrId.trim().isNotEmpty)
+        ? yt.extractPlaylistId(playlistUrlOrId)
+        : activePlaylistId;
+
+    if (targetId != activePlaylistId &&
+        targetId != DatabaseService.defaultPlaylistId &&
+        !playlists.any((p) => p.id == targetId)) {
+      return addExternalPlaylist(targetId);
+    }
+
     if (isSyncing) {
       return (
         count: allTracks.length,
@@ -646,7 +883,7 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
     isSyncing = true;
     notifyListeners();
     try {
-      final fetched = await yt.fetchPlaylistTracks(playlistUrlOrId);
+      final fetched = await yt.fetchPlaylistTracks(targetId);
       if (fetched.tracks.isEmpty) {
         return (
           count: allTracks.length,
@@ -655,21 +892,25 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
           error: 'La playlist está vacía o es privada',
         );
       }
-      await db.saveTracks(DatabaseService.defaultPlaylistId, fetched.tracks);
-      allTracks = await db.loadTracks(DatabaseService.defaultPlaylistId);
-      _rebuildDisplayTracks(reshuffle: sortMode == SortMode.shuffled);
-      if (currentTrack == null) {
-        queue = List.of(displayTracks);
-      } else {
-        final existingIds = queue.map((t) => t.videoId).toSet();
-        final newOnes = allTracks.where((t) => !existingIds.contains(t.videoId)).toList();
-        if (newOnes.isNotEmpty) {
-          queue = [...queue, ...newOnes];
+      await db.saveTracks(targetId, fetched.tracks);
+      if (targetId == activePlaylistId) {
+        allTracks = await db.loadTracks(targetId);
+        _rebuildDisplayTracks(reshuffle: sortMode == SortMode.shuffled);
+        if (targetId == DatabaseService.defaultPlaylistId) {
+          if (currentTrack == null) {
+            queue = List.of(displayTracks);
+          } else {
+            final existingIds = queue.map((t) => t.videoId).toSet();
+            final newOnes = allTracks.where((t) => !existingIds.contains(t.videoId)).toList();
+            if (newOnes.isNotEmpty) {
+              queue = [...queue, ...newOnes];
+            }
+          }
+          unawaited(_saveLocalQueueIds());
         }
       }
-      unawaited(_saveLocalQueueIds());
       return (
-        count: allTracks.length,
+        count: fetched.tracks.length,
         unavailableCount: fetched.unavailableCount,
         duplicateCount: fetched.duplicateCount,
         error: null,
@@ -690,6 +931,42 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> playFromList(List<TrackItem> sourceList, int index) async {
     queue = List.of(sourceList);
     await playAt(index);
+  }
+
+  /// Plays a preview track immediately without modifying `allTracks`, `displayTracks`,
+  /// or `activePlaylistId`.
+  Future<void> previewTrack(TrackItem track) async {
+    final existingIdx = queue.indexWhere((t) => t.videoId == track.videoId);
+    if (existingIdx >= 0) {
+      await playAt(existingIdx);
+      return;
+    }
+    final insertIdx =
+        (currentIndex >= 0 && currentIndex < queue.length) ? currentIndex + 1 : 0;
+    queue = [
+      ...queue.sublist(0, insertIdx),
+      track,
+      ...queue.sublist(insertIdx),
+    ];
+    await playAt(insertIdx);
+  }
+
+  /// Loads only the first InnerTube page (~100 tracks) so playback starts quickly
+  /// without saving the playlist to SQLite or touching `allTracks`/`activePlaylistId`.
+  Future<({int count, String? error})> playTemporaryPlaylist(
+    String playlistUrlOrId,
+  ) async {
+    try {
+      final fetched = await yt.fetchPlaylistTracks(playlistUrlOrId, maxPages: 1);
+      if (fetched.tracks.isEmpty) {
+        return (count: 0, error: 'La playlist está vacía o es privada');
+      }
+      queue = List.of(fetched.tracks);
+      await playAt(0);
+      return (count: fetched.tracks.length, error: null);
+    } catch (e) {
+      return (count: 0, error: '$e');
+    }
   }
 
   Future<void> playAt(int index) async {
@@ -1007,6 +1284,88 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  void addToQueueNext(TrackItem track) {
+    final insertIdx =
+        (currentIndex >= 0 && currentIndex < queue.length) ? currentIndex + 1 : 0;
+    queue = [
+      ...queue.sublist(0, insertIdx),
+      track,
+      ...queue.sublist(insertIdx),
+    ];
+    unawaited(_saveLocalQueueIds());
+    notifyListeners();
+  }
+
+  Future<void> deleteDownloadedTrack(TrackItem track) async {
+    try {
+      final path = track.localPath;
+      if (path != null && path.isNotEmpty) {
+        final f = File(path);
+        if (await f.exists()) {
+          await f.delete();
+        }
+      }
+      await db.updateLocalPath(track.videoId, null);
+      _updateTrackInLists(track.videoId, (t) => t.copyWith(clearLocalPath: true));
+      notifyListeners();
+    } catch (e) {
+      debugPrint('[CARLITOS_ERR] deleteDownloadedTrack(${track.videoId}): $e');
+    }
+  }
+
+  Future<({bool removed, String? error})> removeTrackFromYouTubePlaylist(
+    TrackItem track, {
+    String playlistId = DatabaseService.defaultPlaylistId,
+  }) async {
+    try {
+      var token = await ytAuth.getAccessToken(allowInteractive: true);
+      try {
+        await yt.removeVideoFromPlaylist(
+          playlistId: playlistId,
+          videoId: track.videoId,
+          accessToken: token,
+        );
+      } on YoutubeApiUnauthorizedException {
+        await ytAuth.invalidateAndClear(clearRefresh: true);
+        final reSignedIn = await ytAuth.signIn();
+        if (!reSignedIn) {
+          return (
+            removed: false,
+            error: 'Sesión expirada. Vuelve a iniciar sesión con Google.',
+          );
+        }
+        token = await ytAuth.getAccessToken(allowInteractive: false);
+        await yt.removeVideoFromPlaylist(
+          playlistId: playlistId,
+          videoId: track.videoId,
+          accessToken: token,
+        );
+      }
+
+      await db.deleteTrackFromPlaylist(playlistId, track.videoId);
+      if (activePlaylistId == playlistId) {
+        allTracks = allTracks.where((t) => t.videoId != track.videoId).toList();
+        displayTracks = displayTracks.where((t) => t.videoId != track.videoId).toList();
+      }
+      final qIdx = queue.indexWhere((t) => t.videoId == track.videoId);
+      if (qIdx >= 0) {
+        queue = List.of(queue)..removeAt(qIdx);
+        if (qIdx < currentIndex) {
+          currentIndex -= 1;
+        } else if (currentIndex >= queue.length) {
+          currentIndex = queue.length - 1;
+        }
+      }
+      unawaited(_saveLocalQueueIds());
+      notifyListeners();
+      return (removed: true, error: null);
+    } on YoutubeAuthException catch (e) {
+      return (removed: false, error: e.message);
+    } catch (e) {
+      return (removed: false, error: e.toString());
+    }
+  }
+
   Future<({bool added, bool alreadyExists, String? error})>
       addTrackToYouTubePlaylist(
     TrackItem track, {
@@ -1014,7 +1373,8 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
   }) async {
     try {
       // 1. Anti-duplicados local antes de gastar cuota de YouTube Data API.
-      final existsInMemory = allTracks.any((t) => t.videoId == track.videoId);
+      final existsInMemory = activePlaylistId == playlistId &&
+          allTracks.any((t) => t.videoId == track.videoId);
       if (existsInMemory || await db.trackExists(playlistId, track.videoId)) {
         return (added: false, alreadyExists: true, error: null);
       }
@@ -1046,14 +1406,16 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
         );
       }
 
-      // 3. Inserción optimista en SQLite, listas en memoria, cola y Supabase.
+      // 3. Inserción optimista en SQLite, listas en memoria (si es la activa), cola y Supabase.
       final inserted = await db.insertTrackOptimistic(playlistId, track);
-      allTracks = [
-        inserted,
-        for (final t in allTracks) t.copyWith(position: t.position + 1),
-      ];
-      if (!displayTracks.any((t) => t.videoId == inserted.videoId)) {
-        displayTracks = [inserted, ...displayTracks];
+      if (activePlaylistId == playlistId) {
+        allTracks = [
+          inserted,
+          for (final t in allTracks) t.copyWith(position: t.position + 1),
+        ];
+        if (!displayTracks.any((t) => t.videoId == inserted.videoId)) {
+          displayTracks = [inserted, ...displayTracks];
+        }
       }
       if (!queue.any((t) => t.videoId == inserted.videoId)) {
         final insertIdx =

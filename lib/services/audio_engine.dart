@@ -352,8 +352,18 @@ class DesktopMediaKitEngine implements AudioEngine {
 
     final isDynamic = normalize && mode == NormalizationMode.dynamic;
     final filters = <String>[];
+    double? gainDb;
+
     if (isDynamic) {
       filters.add('dynaudnorm=f=250:g=21:p=0.92:m=6:s=12');
+    } else if (normalize) {
+      // Apply real-decibel ReplayGain via native mpv `af` (`volume=...dB`) clamped
+      // to [-8.0, +4.0], leaving `player.setVolume()` (cubic curve) untouched
+      // strictly for user volume and avoiding double attenuation with `dynaudnorm`.
+      gainDb = loudnessDb == null
+          ? -3.0
+          : (-loudnessDb).clamp(-8.0, 4.0).toDouble();
+      filters.add('volume=${gainDb.toStringAsFixed(2)}dB');
     }
     if (eqEnabled) {
       const freqs = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
@@ -368,34 +378,24 @@ class DesktopMediaKitEngine implements AudioEngine {
       filters.add('alimiter=limit=0.95:attack=5:release=50');
     }
 
+    final requestedAf = filters.join(',');
     try {
-      await native.setProperty('af', filters.join(','));
+      await native.setProperty('af', requestedAf);
     } catch (e) {
       debugPrint('[CARLITOS_ERR] Desktop af: $e');
     }
 
-    double targetVol = 100.0;
-    if (normalize && !isDynamic) {
-      if (loudnessDb == null) {
-        targetVol = 70.0;
-      } else {
-        final clampedDb = loudnessDb.clamp(-8.0, 8.0);
-        targetVol = (100.0 * math.pow(10.0, -clampedDb / 20.0))
-            .clamp(40.0, 150.0)
-            .toDouble();
-      }
-    }
-
+    var activeAf = requestedAf;
     try {
-      await _player.setVolume(targetVol);
-    } catch (e) {
-      debugPrint('[CARLITOS_ERR] Desktop setVolume: $e');
-    }
+      activeAf = await native.getProperty('af');
+    } catch (_) {}
 
     debugPrint(
       '[CARLITOS_AUDIO] engine=media_kit mode=${mode.name} '
       'loudnessDb=${loudnessDb?.toStringAsFixed(2) ?? "null"} '
-      'vol=${targetVol.toStringAsFixed(1)} af="${filters.join(',')}"',
+      'gainDb=${gainDb?.toStringAsFixed(2) ?? (isDynamic ? "dynaudnorm" : "0.00")} '
+      'userVol=${_player.state.volume.toStringAsFixed(1)} '
+      'af="$activeAf"',
     );
   }
 

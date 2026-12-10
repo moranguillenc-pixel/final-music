@@ -11,12 +11,14 @@ class SanitizedMeta {
   final String artist;
   final String? splitArtist;
   final String? splitTitle;
+  final List<String> artistHints;
 
   const SanitizedMeta({
     required this.title,
     required this.artist,
     this.splitArtist,
     this.splitTitle,
+    this.artistHints = const [],
   });
 }
 
@@ -31,6 +33,50 @@ class LyricsService {
 
   LyricsService(this._db);
 
+  static bool _isGenericArtist(String raw) {
+    final lower = raw
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^\w\s\u00C0-\u024F]'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (lower.isEmpty) return true;
+    return lower == 'youtube music' ||
+        lower == 'various artists' ||
+        lower == 'topic' ||
+        lower == 'unknown' ||
+        lower == 'desconocido' ||
+        lower == 'autores varios' ||
+        lower == 'varios artistas';
+  }
+
+  static List<String> _splitArtistHints(String raw) {
+    final out = <String>[];
+    final parts = raw.split(
+      RegExp(r'\s*(?:,|&|\bft\.?|\bfeat\.?|\bfeaturing\b|\bx\b)\s*',
+          caseSensitive: false),
+    );
+    for (final part in parts) {
+      final cleaned = _cleanArtist(part);
+      if (!_isGenericArtist(cleaned)) {
+        out.add(cleaned);
+      }
+    }
+    return out;
+  }
+
+  static List<String> _extractFeaturedFromTitle(String rawTitle) {
+    final out = <String>[];
+    final featRegex = RegExp(
+      r'\b(?:ft\.?|feat\.?|featuring)\s+([^()\[\]•|]+)',
+      caseSensitive: false,
+    );
+    for (final m in featRegex.allMatches(rawTitle)) {
+      final chunk = m.group(1) ?? '';
+      out.addAll(_splitArtistHints(chunk));
+    }
+    return out;
+  }
+
   static SanitizedMeta sanitizeMetadata(String rawTitle, String rawArtist) {
     String? splitArtist;
     String? splitTitle;
@@ -40,20 +86,41 @@ class LyricsService {
     if (dashParts.length >= 2) {
       final left = _cleanArtist(dashParts.first);
       final right = _cleanTitle(dashParts.sublist(1).join(' - '));
-      if (left.isNotEmpty && right.isNotEmpty) {
+      if (!_isGenericArtist(left) && right.isNotEmpty) {
         splitArtist = left;
         splitTitle = right;
       }
     }
 
-    final artist = _cleanArtist(rawArtist);
+    final cleanedArtist = _cleanArtist(rawArtist);
+    final safeArtist = _isGenericArtist(cleanedArtist) ? '' : cleanedArtist;
     final title = _cleanTitle(rawTitle);
+
+    final hints = <String>[];
+    final seenLower = <String>{};
+    void addAllUnique(Iterable<String> candidates) {
+      for (final c in candidates) {
+        final key = c.toLowerCase();
+        if (key.isNotEmpty && seenLower.add(key)) {
+          hints.add(c);
+        }
+      }
+    }
+
+    if (safeArtist.isNotEmpty) {
+      addAllUnique(_splitArtistHints(safeArtist));
+    }
+    if (splitArtist != null) {
+      addAllUnique(_splitArtistHints(splitArtist));
+    }
+    addAllUnique(_extractFeaturedFromTitle(rawTitle));
 
     return SanitizedMeta(
       title: title,
-      artist: artist == 'YouTube Music' ? '' : artist,
+      artist: safeArtist,
       splitArtist: splitArtist,
       splitTitle: splitTitle,
+      artistHints: hints,
     );
   }
 
@@ -158,6 +225,8 @@ class LyricsService {
       if (meta.artist.isNotEmpty && meta.title.isNotEmpty) (meta.artist, meta.title),
       if (meta.splitArtist != null && meta.splitTitle != null)
         (meta.splitArtist!, meta.splitTitle!),
+      if (meta.artist.isEmpty && meta.artistHints.isNotEmpty && meta.title.isNotEmpty)
+        (meta.artistHints.first, meta.splitTitle ?? meta.title),
     ];
 
     // 2a. Exact /api/get when artist, title, and duration are available
@@ -185,12 +254,15 @@ class LyricsService {
       }
     }
 
-    // 2b. Fallback to /api/search and rank by duration tolerance & synced preference
+    // 2b. Fallback to /api/search with strict artist + <=8s duration verification
+    final cleanTitle = meta.splitTitle ?? meta.title;
     final queries = <String>[
       if (meta.artist.isNotEmpty && meta.title.isNotEmpty) '${meta.artist} ${meta.title}',
       if (meta.splitArtist != null && meta.splitTitle != null)
         '${meta.splitArtist} ${meta.splitTitle}',
-      if (meta.title.isNotEmpty) meta.title,
+      if (meta.artistHints.isNotEmpty && cleanTitle.isNotEmpty)
+        '${meta.artistHints.first} $cleanTitle',
+      if (cleanTitle.isNotEmpty) cleanTitle,
     ].toSet();
 
     for (final q in queries) {
@@ -217,17 +289,68 @@ class LyricsService {
     return null;
   }
 
-  String? _pickBestLrclibMatch({
+  @visibleForTesting
+  static String? pickBestLrclibMatchForTest({
+    required List<dynamic> results,
+    required SanitizedMeta meta,
+    required int durationSec,
+    bool wantSpanish = false,
+  }) =>
+      _pickBestLrclibMatch(
+        results: results,
+        meta: meta,
+        durationSec: durationSec,
+        wantSpanish: wantSpanish,
+      );
+
+  static String _normCompare(String s) {
+    return s
+        .toLowerCase()
+        .replaceAll(RegExp(r'[áàäâ]'), 'a')
+        .replaceAll(RegExp(r'[éèëê]'), 'e')
+        .replaceAll(RegExp(r'[íìïî]'), 'i')
+        .replaceAll(RegExp(r'[óòöô]'), 'o')
+        .replaceAll(RegExp(r'[úùüû]'), 'u')
+        .replaceAll('ñ', 'n')
+        .replaceAll(RegExp(r'[^\w\s\u3040-\u30FF\u4E00-\u9FFF\uAC00-\uD7AF]'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+  }
+
+  static bool _artistMatchesCandidate(String candArtistRaw, List<String> hints) {
+    if (hints.isEmpty) return false;
+    final normCand = _normCompare(candArtistRaw);
+    if (normCand.isEmpty) return false;
+    final candParts = _splitArtistHints(candArtistRaw).map(_normCompare).toList();
+
+    for (final hint in hints) {
+      final normHint = _normCompare(hint);
+      if (normHint.length < 2) continue;
+      if (normCand.contains(normHint) || normHint.contains(normCand)) {
+        return true;
+      }
+      for (final cp in candParts) {
+        if (cp.length >= 2 && (cp == normHint || cp.contains(normHint) || normHint.contains(cp))) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  static String? _pickBestLrclibMatch({
     required List<dynamic> results,
     required SanitizedMeta meta,
     required int durationSec,
     required bool wantSpanish,
   }) {
+    // Hard gate: never blindly pick an LRCLIB search result without artist hints.
+    if (meta.artistHints.isEmpty) return null;
+
     Map<String, dynamic>? best;
     var bestScore = -999;
 
-    final targetTitle = (meta.splitTitle ?? meta.title).toLowerCase();
-    final targetArtist = (meta.splitArtist ?? meta.artist).toLowerCase();
+    final targetTitle = _normCompare(meta.splitTitle ?? meta.title);
 
     for (final r in results) {
       final m = r as Map<String, dynamic>;
@@ -236,30 +359,29 @@ class LyricsService {
       if (synced.isEmpty && plain.isEmpty) continue;
 
       final candDur = (m['duration'] as num?)?.round() ?? 0;
-      final candTitle = (m['trackName'] as String? ?? '').toLowerCase();
-      final candArtist = (m['artistName'] as String? ?? '').toLowerCase();
+      final candTitle = _normCompare(m['trackName'] as String? ?? '');
+      final candArtist = m['artistName'] as String? ?? '';
+
+      // Hard Gate 1: duration difference must be <= 8s when track duration is known.
+      var durDiff = 0;
+      if (durationSec > 0) {
+        if (candDur <= 0) continue;
+        durDiff = (candDur - durationSec).abs();
+        if (durDiff > 8) continue;
+      }
+
+      // Hard Gate 2: at least one extracted artist must match LRCLIB's artistName.
+      if (!_artistMatchesCandidate(candArtist, meta.artistHints)) {
+        continue;
+      }
 
       var score = synced.isNotEmpty ? 50 : 20;
-
-      if (durationSec > 0 && candDur > 0) {
-        final diff = (candDur - durationSec).abs();
-        if (diff <= 5) {
-          score += 100;
-        } else if (diff <= 20) {
-          final titleMatch = targetTitle.isNotEmpty &&
-              (candTitle.contains(targetTitle) || targetTitle.contains(candTitle));
-          final artistMatch = targetArtist.isEmpty ||
-              candArtist.contains(targetArtist) ||
-              targetArtist.contains(candArtist);
-          if (titleMatch && artistMatch) {
-            score += 65 - diff;
-          } else {
-            score += 10;
-          }
-        } else {
-          // Far duration mismatch: penalize heavily rather than hard-fail if nothing else exists
-          score -= 40;
-        }
+      if (durationSec > 0) {
+        score += (16 - durDiff * 2);
+      }
+      if (targetTitle.isNotEmpty &&
+          (candTitle.contains(targetTitle) || targetTitle.contains(candTitle))) {
+        score += 25;
       }
 
       if (wantSpanish) {
@@ -276,7 +398,7 @@ class LyricsService {
       }
     }
 
-    if (best == null || bestScore < 0) return null;
+    if (best == null) return null;
     final synced = (best['syncedLyrics'] as String?)?.trim() ?? '';
     final plain = (best['plainLyrics'] as String?)?.trim() ?? '';
     return synced.isNotEmpty ? synced : plain;

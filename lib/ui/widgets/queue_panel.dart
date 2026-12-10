@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../../services/audio_controller.dart';
 import '../../theme/app_themes.dart';
+import 'track_options_sheet.dart';
 
 class QueuePanel extends StatelessWidget {
   final AudioController audio;
@@ -62,6 +63,7 @@ class QueuePanel extends StatelessWidget {
                         key: ValueKey('${track.videoId}_$queueIdx'),
                         dense: true,
                         onTap: () => audio.playAt(queueIdx),
+                        onLongPress: () => showTrackOptionsSheet(context, audio, track),
                         leading: ClipRRect(
                           borderRadius: BorderRadius.circular(t.cardRadius * 0.5),
                           child: CachedNetworkImage(

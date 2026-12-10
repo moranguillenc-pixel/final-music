@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 /// without rebuilding parent subtrees.
 class TactileInteractive extends StatefulWidget {
   final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
   final double pressedScale;
   final Widget Function(BuildContext context, bool pressed, bool hovered) builder;
 
@@ -11,6 +12,7 @@ class TactileInteractive extends StatefulWidget {
     super.key,
     required this.builder,
     this.onTap,
+    this.onLongPress,
     this.pressedScale = 0.97,
   });
 
@@ -41,6 +43,12 @@ class _TactileInteractiveState extends State<TactileInteractive> {
               }
             : null,
         onTapCancel: () => setState(() => _pressed = false),
+        onLongPress: widget.onLongPress != null
+            ? () {
+                setState(() => _pressed = false);
+                widget.onLongPress?.call();
+              }
+            : null,
         child: AnimatedScale(
           scale: _pressed ? widget.pressedScale : 1.0,
           duration: const Duration(milliseconds: 110),

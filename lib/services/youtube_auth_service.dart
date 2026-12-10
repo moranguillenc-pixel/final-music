@@ -201,13 +201,34 @@ class LinuxLoopbackAuthProvider extends YoutubeAuthProvider {
         'expires_at': _expiresAt?.toUtc().toIso8601String(),
         'email': _email,
       });
-      await file.writeAsString(payload, flush: true);
-      if (Platform.isLinux || Platform.isMacOS) {
-        await Process.run('chmod', ['600', file.path]);
+      final tmpFile = File('${file.path}.tmp');
+      // Restrict permissions to owner-only BEFORE writing secrets (eliminates TOCTOU window).
+      if (!await tmpFile.exists()) {
+        await tmpFile.create();
       }
+      if (Platform.isLinux || Platform.isMacOS) {
+        await Process.run('chmod', ['600', tmpFile.path]);
+      }
+      await tmpFile.writeAsString(payload, flush: true);
+      await tmpFile.rename(file.path);
     } catch (e) {
       debugPrint('[CARLITOS_AUTH] saveState error: $e');
     }
+  }
+
+  String _safeOAuthError(int statusCode, String rawBody) {
+    try {
+      final m = jsonDecode(rawBody);
+      if (m is Map) {
+        final code = (m['error'] ?? '').toString().trim();
+        final desc = (m['error_description'] ?? '').toString().trim();
+        final msg = [if (code.isNotEmpty) code, if (desc.isNotEmpty) desc].join(': ');
+        if (msg.isNotEmpty) {
+          return msg.length > 160 ? msg.substring(0, 160) : msg;
+        }
+      }
+    } catch (_) {}
+    return 'HTTP $statusCode';
   }
 
   @override
@@ -260,6 +281,14 @@ class LinuxLoopbackAuthProvider extends YoutubeAuthProvider {
     final codeCompleter = Completer<String?>();
 
     final sub = server.listen((request) async {
+      // Ignore secondary browser requests like /favicon.ico without aborting the OAuth flow.
+      if (request.uri.path != '/') {
+        request.response
+          ..statusCode = HttpStatus.notFound
+          ..write('Not Found');
+        await request.response.close();
+        return;
+      }
       final qp = request.uri.queryParameters;
       if (qp['state'] == state && qp.containsKey('code')) {
         request.response
@@ -323,7 +352,9 @@ class LinuxLoopbackAuthProvider extends YoutubeAuthProvider {
           .timeout(const Duration(seconds: 12));
 
       if (tokenResp.statusCode != 200) {
-        throw YoutubeAuthException('OAuth token error (${tokenResp.statusCode}): ${tokenResp.body}');
+        throw YoutubeAuthException(
+          'Error OAuth (${tokenResp.statusCode}): ${_safeOAuthError(tokenResp.statusCode, tokenResp.body)}',
+        );
       }
 
       final tokenJson = jsonDecode(tokenResp.body) as Map<String, dynamic>;
@@ -365,6 +396,20 @@ class LinuxLoopbackAuthProvider extends YoutubeAuthProvider {
 
   @override
   Future<void> signOut() async {
+    final tokenToRevoke = _refreshToken ?? _accessToken;
+    if (tokenToRevoke != null && tokenToRevoke.isNotEmpty) {
+      try {
+        await http
+            .post(
+              Uri.parse('https://oauth2.googleapis.com/revoke'),
+              headers: const {'Content-Type': 'application/x-www-form-urlencoded'},
+              body: {'token': tokenToRevoke},
+            )
+            .timeout(const Duration(seconds: 5));
+      } catch (_) {
+        // Best-effort revocation; proceed with local cleanup if offline.
+      }
+    }
     _accessToken = null;
     _refreshToken = null;
     _expiresAt = null;

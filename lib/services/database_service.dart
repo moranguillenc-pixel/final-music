@@ -23,7 +23,7 @@ class DatabaseService {
     final dbPath = p.join(dir.path, 'carlitos_music.db');
     _db = await openDatabase(
       dbPath,
-      version: 5,
+      version: 6,
       onCreate: (database, version) async {
         await database.execute('''
           CREATE TABLE tracks (
@@ -50,6 +50,7 @@ class DatabaseService {
           )
         ''');
         await _createHistoryTable(database);
+        await _createPlaylistsTable(database);
       },
       onUpgrade: (database, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -101,9 +102,13 @@ class DatabaseService {
             );
           });
         }
+        if (oldVersion < 6) {
+          await _createPlaylistsTable(database);
+        }
       },
       onOpen: (database) async {
         try {
+          await _createPlaylistsTable(database);
           await database.execute(
             'CREATE INDEX IF NOT EXISTS idx_history_video ON listening_history (video_id)',
           );
@@ -219,26 +224,110 @@ class DatabaseService {
     }
   }
 
+  Future<void> _createPlaylistsTable(Database database) async {
+    await database.execute('''
+      CREATE TABLE IF NOT EXISTS playlists (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        thumbnail_url TEXT NOT NULL DEFAULT '',
+        is_editable INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL DEFAULT 0
+      )
+    ''');
+    await database.insert(
+      'playlists',
+      {
+        'id': defaultPlaylistId,
+        'title': 'Yo',
+        'thumbnail_url': '',
+        'is_editable': 1,
+        'created_at': 0,
+      },
+      conflictAlgorithm: ConflictAlgorithm.ignore,
+    );
+  }
+
+  Future<List<PlaylistMeta>> loadPlaylists() async {
+    final d = await db;
+    final rows = await d.query(
+      'playlists',
+      orderBy: 'is_editable DESC, created_at ASC',
+    );
+    return rows.map(PlaylistMeta.fromMap).toList();
+  }
+
+  Future<void> upsertPlaylist(PlaylistMeta playlist) async {
+    final d = await db;
+    await d.insert(
+      'playlists',
+      playlist.toMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<void> deletePlaylist(String playlistId) async {
+    if (playlistId == defaultPlaylistId) return;
+    final d = await db;
+    await d.transaction((txn) async {
+      await txn.delete('tracks', where: 'playlist_id = ?', whereArgs: [playlistId]);
+      await txn.delete('playlists', where: 'id = ?', whereArgs: [playlistId]);
+    });
+  }
+
+  Future<void> deleteTrackFromPlaylist(String playlistId, String videoId) async {
+    final d = await db;
+    await d.delete(
+      'tracks',
+      where: 'playlist_id = ? AND video_id = ?',
+      whereArgs: [playlistId, videoId],
+    );
+  }
+
+  Future<void> updateTrackDuration(String videoId, int durationSeconds) async {
+    if (durationSeconds <= 0) return;
+    final d = await db;
+    await d.update(
+      'tracks',
+      {'duration_seconds': durationSeconds},
+      where: 'video_id = ? AND (duration_seconds IS NULL OR duration_seconds <= 0)',
+      whereArgs: [videoId],
+    );
+  }
+
   Future<void> saveTracks(String playlistId, List<TrackItem> tracks) async {
     final database = await db;
-    // Preserve any existing local_path values
+    // Preserve any existing local_path, duration_seconds, and loudness_db for this playlist_id only.
     final existing = await database.query(
       'tracks',
-      columns: ['video_id', 'local_path'],
-      where: 'playlist_id = ? AND local_path IS NOT NULL',
+      columns: ['video_id', 'local_path', 'duration_seconds', 'loudness_db'],
+      where: 'playlist_id = ?',
       whereArgs: [playlistId],
     );
-    final localMap = {
-      for (final r in existing) r['video_id'] as String: r['local_path'] as String,
-    };
+    final localMap = <String, String>{};
+    final durMap = <String, int>{};
+    final loudMap = <String, double>{};
+    for (final r in existing) {
+      final vid = r['video_id'] as String;
+      final lp = r['local_path'] as String?;
+      if (lp != null && lp.isNotEmpty) localMap[vid] = lp;
+      final dur = r['duration_seconds'] as int? ?? 0;
+      if (dur > 0) durMap[vid] = dur;
+      final ld = (r['loudness_db'] as num?)?.toDouble();
+      if (ld != null) loudMap[vid] = ld;
+    }
 
     await database.transaction((txn) async {
       await txn.delete('tracks', where: 'playlist_id = ?', whereArgs: [playlistId]);
       final batch = txn.batch();
       for (var i = 0; i < tracks.length; i++) {
-        final t = tracks[i].copyWith(
+        final raw = tracks[i];
+        final t = raw.copyWith(
           position: i,
-          localPath: tracks[i].localPath ?? localMap[tracks[i].videoId],
+          localPath: raw.localPath ?? localMap[raw.videoId],
+          durationSeconds: raw.durationSeconds > 0
+              ? raw.durationSeconds
+              : (durMap[raw.videoId] ?? 0),
+          loudnessDb: raw.loudnessDb ?? loudMap[raw.videoId],
         );
         batch.insert('tracks', t.toMap(playlistId));
       }
