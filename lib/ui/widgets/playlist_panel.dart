@@ -110,16 +110,23 @@ class _PlaylistPanelState extends State<PlaylistPanel> {
                   onPressed: () => audio.downloadNextForTravel(count: 25),
                   icon: Icon(Icons.download_for_offline_outlined, color: t.secondary, size: 20),
                 ),
-                IconButton(
-                  tooltip: 'Sincronizar "${activePl.title}"',
-                  onPressed: audio.isSyncing ? null : () => _syncActivePlaylist(context, audio),
-                  icon: audio.isSyncing
-                      ? SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2, color: t.primary),
-                        )
-                      : Icon(Icons.sync_rounded, color: t.textMuted, size: 20),
+                GestureDetector(
+                  onLongPress: audio.isSyncing
+                      ? null
+                      : () => _syncActivePlaylist(context, audio, fullSync: true),
+                  child: IconButton(
+                    tooltip: 'Toca: sinc. rápida • Mantén: sinc. completa',
+                    onPressed: audio.isSyncing
+                        ? null
+                        : () => _syncActivePlaylist(context, audio, fullSync: false),
+                    icon: audio.isSyncing
+                        ? SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2, color: t.primary),
+                          )
+                        : Icon(Icons.sync_rounded, color: t.textMuted, size: 20),
+                  ),
                 ),
               ],
             ),
@@ -408,26 +415,36 @@ class _PlaylistPanelState extends State<PlaylistPanel> {
     );
   }
 
-  Future<void> _syncActivePlaylist(BuildContext context, AudioController audio) async {
+  Future<void> _syncActivePlaylist(
+    BuildContext context,
+    AudioController audio, {
+    bool fullSync = false,
+  }) async {
     final messenger = ScaffoldMessenger.of(context);
     final activeTitle = audio.activePlaylist.title;
     messenger.showSnackBar(
       SnackBar(
         duration: const Duration(seconds: 2),
-        content: Text('Sincronizando "$activeTitle"...'),
-      ),
-    );
-    final res = await audio.syncPlaylist();
-    if (!mounted) return;
-    messenger.showSnackBar(
-      SnackBar(
         content: Text(
-          res.error != null
-              ? 'Error al sincronizar: ${res.error}'
-              : 'Sincronizadas: ${res.count} (${res.unavailableCount} no disponibles, ${res.duplicateCount} duplicadas)',
+          fullSync
+              ? 'Sincronización completa de "$activeTitle"...'
+              : 'Sincronización rápida de "$activeTitle"...',
         ),
       ),
     );
+    final res = await audio.syncPlaylist(fullSync: fullSync);
+    if (!mounted) return;
+    final String summary;
+    if (res.error != null) {
+      summary = 'Error al sincronizar: ${res.error}';
+    } else if (res.isIncremental) {
+      summary = res.count == 0
+          ? 'Sinc. rápida: al día (${res.unavailableCount} no disponibles, ${res.duplicateCount} duplicadas)'
+          : 'Sinc. rápida: +${res.count} nuevas (${res.unavailableCount} no disponibles, ${res.duplicateCount} duplicadas)';
+    } else {
+      summary = 'Sinc. completa: ${res.count} canciones (${res.unavailableCount} no disponibles, ${res.duplicateCount} duplicadas)';
+    }
+    messenger.showSnackBar(SnackBar(content: Text(summary)));
   }
 
   Future<void> _showImportPlaylistDialog(BuildContext context, AudioController audio) async {

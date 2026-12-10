@@ -20,6 +20,10 @@ class _LyricsViewState extends State<LyricsView> {
   String? _lastTrackId;
   bool _lastShowTranslation = false;
   DateTime _lastManualScroll = DateTime.fromMillisecondsSinceEpoch(0);
+  double? _lastPlainScrollTarget;
+  bool _plainStateChanged = false;
+  bool _plainPostFrameScheduled = false;
+  double _pendingPlainProgress = 0.0;
 
   @override
   void dispose() {
@@ -32,12 +36,51 @@ class _LyricsViewState extends State<LyricsView> {
       _lastTrackId = trackId;
       _lastActive = -1;
       _lastManualScroll = DateTime.fromMillisecondsSinceEpoch(0);
+      _lastPlainScrollTarget = null;
+      _plainStateChanged = true;
       _lineKeys = List.generate(count, (_) => GlobalKey());
     }
     if (_lastShowTranslation != showTranslation) {
       _lastShowTranslation = showTranslation;
       _lastActive = -1;
+      _lastPlainScrollTarget = null;
+      _plainStateChanged = true;
     }
+  }
+
+  void _schedulePlainAutoScroll(double progress) {
+    _pendingPlainProgress = progress;
+    if (_plainPostFrameScheduled) return;
+    _plainPostFrameScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _plainPostFrameScheduled = false;
+      if (!mounted || !_scrollCtrl.hasClients) return;
+      final maxExtent = _scrollCtrl.position.maxScrollExtent;
+      if (maxExtent <= 0) return;
+
+      final paused = DateTime.now().difference(_lastManualScroll) <
+          const Duration(seconds: 4);
+      if (paused) return;
+
+      final targetOffset =
+          (_pendingPlainProgress * maxExtent).clamp(0.0, maxExtent);
+      final diffFromCurrent = (targetOffset - _scrollCtrl.offset).abs();
+      final diffFromLastTarget = _lastPlainScrollTarget == null
+          ? double.infinity
+          : (targetOffset - _lastPlainScrollTarget!).abs();
+      final stateChanged = _plainStateChanged;
+      _plainStateChanged = false;
+
+      if ((diffFromCurrent >= 6.0 && diffFromLastTarget >= 6.0) ||
+          (stateChanged && diffFromCurrent >= 1.0)) {
+        _lastPlainScrollTarget = targetOffset;
+        _scrollCtrl.animateTo(
+          targetOffset,
+          duration: const Duration(milliseconds: 350),
+          curve: Curves.easeOutCubic,
+        );
+      }
+    });
   }
 
   void _scrollToLine(int index) {
@@ -58,7 +101,7 @@ class _LyricsViewState extends State<LyricsView> {
   int _findActiveIndex(Duration pos) {
     final lines = widget.audio.lyrics;
     if (lines.isEmpty) return -1;
-    // Plain lyrics have all timestamps == Duration.zero -> never auto-scroll to bottom
+    // Plain lyrics have all timestamps == Duration.zero -> handled by proportional auto-scroll
     final hasTimestamps = lines.any((l) => l.timestamp > Duration.zero);
     if (!hasTimestamps) return -1;
 
@@ -85,12 +128,33 @@ class _LyricsViewState extends State<LyricsView> {
       builder: (context, pos, _) {
         final activeIdx = _findActiveIndex(pos);
         final isSynced = activeIdx >= 0;
-        final recentlyScrolled =
-            DateTime.now().difference(_lastManualScroll).inSeconds < 4;
+        final recentlyScrolled = DateTime.now().difference(_lastManualScroll) <
+            const Duration(seconds: 4);
 
-        if (isSynced && !recentlyScrolled && activeIdx != _lastActive) {
-          _lastActive = activeIdx;
-          _scrollToLine(activeIdx);
+        if (isSynced) {
+          _lastPlainScrollTarget = null;
+          _plainStateChanged = false;
+          if (!recentlyScrolled && activeIdx != _lastActive) {
+            _lastActive = activeIdx;
+            _scrollToLine(activeIdx);
+          }
+        } else if (audio.lyrics.isNotEmpty && !audio.isLoadingLyrics) {
+          if (recentlyScrolled) {
+            _lastPlainScrollTarget = null;
+            _plainStateChanged = true;
+          } else {
+            final totalDuration = audio.duration > Duration.zero
+                ? audio.duration
+                : Duration(seconds: audio.currentTrack?.durationSeconds ?? 0);
+            if (totalDuration > Duration.zero) {
+              final rawFraction =
+                  (pos.inMilliseconds / totalDuration.inMilliseconds)
+                      .clamp(0.0, 1.0);
+              // Keep a small 5% top/bottom ease so intro/outro don't overshoot
+              final progress = ((rawFraction - 0.05) / 0.90).clamp(0.0, 1.0);
+              _schedulePlainAutoScroll(progress);
+            }
+          }
         }
 
         return Column(
@@ -175,6 +239,8 @@ class _LyricsViewState extends State<LyricsView> {
                           onNotification: (n) {
                             if (n.direction != ScrollDirection.idle) {
                               _lastManualScroll = DateTime.now();
+                              _lastPlainScrollTarget = null;
+                              _plainStateChanged = true;
                             }
                             return false;
                           },

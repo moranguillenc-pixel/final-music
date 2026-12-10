@@ -296,27 +296,27 @@ class DatabaseService {
 
   Future<void> saveTracks(String playlistId, List<TrackItem> tracks) async {
     final database = await db;
-    // Preserve any existing local_path, duration_seconds, and loudness_db for this playlist_id only.
-    final existing = await database.query(
-      'tracks',
-      columns: ['video_id', 'local_path', 'duration_seconds', 'loudness_db'],
-      where: 'playlist_id = ?',
-      whereArgs: [playlistId],
-    );
-    final localMap = <String, String>{};
-    final durMap = <String, int>{};
-    final loudMap = <String, double>{};
-    for (final r in existing) {
-      final vid = r['video_id'] as String;
-      final lp = r['local_path'] as String?;
-      if (lp != null && lp.isNotEmpty) localMap[vid] = lp;
-      final dur = r['duration_seconds'] as int? ?? 0;
-      if (dur > 0) durMap[vid] = dur;
-      final ld = (r['loudness_db'] as num?)?.toDouble();
-      if (ld != null) loudMap[vid] = ld;
-    }
-
     await database.transaction((txn) async {
+      // Preserve any existing local_path, duration_seconds, and loudness_db for this playlist_id only.
+      final existing = await txn.query(
+        'tracks',
+        columns: ['video_id', 'local_path', 'duration_seconds', 'loudness_db'],
+        where: 'playlist_id = ?',
+        whereArgs: [playlistId],
+      );
+      final localMap = <String, String>{};
+      final durMap = <String, int>{};
+      final loudMap = <String, double>{};
+      for (final r in existing) {
+        final vid = r['video_id'] as String;
+        final lp = r['local_path'] as String?;
+        if (lp != null && lp.isNotEmpty) localMap[vid] = lp;
+        final dur = r['duration_seconds'] as int? ?? 0;
+        if (dur > 0) durMap[vid] = dur;
+        final ld = (r['loudness_db'] as num?)?.toDouble();
+        if (ld != null) loudMap[vid] = ld;
+      }
+
       await txn.delete('tracks', where: 'playlist_id = ?', whereArgs: [playlistId]);
       final batch = txn.batch();
       for (var i = 0; i < tracks.length; i++) {
@@ -330,6 +330,56 @@ class DatabaseService {
           loudnessDb: raw.loudnessDb ?? loudMap[raw.videoId],
         );
         batch.insert('tracks', t.toMap(playlistId));
+      }
+      await batch.commit(noResult: true);
+    });
+  }
+
+  Future<void> prependIncrementalTracks(
+    String playlistId,
+    List<TrackItem> newTracks,
+  ) async {
+    if (newTracks.isEmpty) return;
+    final database = await db;
+    await database.transaction((txn) async {
+      final existing = await txn.query(
+        'tracks',
+        columns: const ['video_id'],
+        where: 'playlist_id = ?',
+        whereArgs: [playlistId],
+      );
+      final existingIds = {
+        for (final r in existing) r['video_id'] as String,
+      };
+      final seenNew = <String>{};
+      final toInsert = <TrackItem>[];
+      for (final t in newTracks) {
+        if (!existingIds.contains(t.videoId) && seenNew.add(t.videoId)) {
+          toInsert.add(t);
+        }
+      }
+      if (toInsert.isEmpty) return;
+
+      final offset = toInsert.length;
+      // Two-phase negative-position shift avoids UNIQUE(playlist_id, position) collisions.
+      await txn.rawUpdate(
+        'UPDATE tracks SET position = -(position + 1 + ?) '
+        'WHERE playlist_id = ? AND position >= 0',
+        [offset, playlistId],
+      );
+      await txn.rawUpdate(
+        'UPDATE tracks SET position = -position - 1 '
+        'WHERE playlist_id = ? AND position < 0',
+        [playlistId],
+      );
+
+      final batch = txn.batch();
+      for (var i = 0; i < offset; i++) {
+        batch.insert(
+          'tracks',
+          toInsert[i].copyWith(position: i).toMap(playlistId),
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
       }
       await batch.commit(noResult: true);
     });

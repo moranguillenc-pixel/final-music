@@ -82,9 +82,13 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
   // Offline download progress
   final Set<String> downloadingIds = {};
 
+  static const int _maxAutoReconnects = 2;
+  static const Duration _bufferingWatchdogTimeout = Duration(seconds: 8);
+
   // Wrapped listening tracker + Cloud Handoff
   Timer? _listenTimer;
   Timer? _syncPollTimer;
+  Timer? _bufferingWatchdog;
   int _sessionListenedSeconds = 0;
   TrackItem? _sessionTrack;
   RemotePlaybackState? remoteHandoff;
@@ -94,6 +98,9 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
   String? _retriedVideoId;
   Duration _lastKnownPos = Duration.zero;
   bool _isRecoveringEof = false;
+  bool _isAutoReconnecting = false;
+  int _autoReconnectCount = 0;
+  bool _expectingPlayback = false;
   bool _restoredLocalQueue = false;
   double? _currentLoudnessDb;
   int _playRequestId = 0;
@@ -149,8 +156,16 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    _appInForeground = state == AppLifecycleState.resumed;
+    final resumed = state == AppLifecycleState.resumed;
+    _appInForeground = resumed;
+    if (resumed && (_hasOpenedCurrent || _lastKnownPos > Duration.zero)) {
+      positionNotifier.value = _lastKnownPos;
+    }
   }
+
+  Duration get _effectivePosition => _appInForeground
+      ? position
+      : (_lastKnownPos > Duration.zero ? _lastKnownPos : position);
 
   static String _primaryArtistName(String raw) {
     var cleaned = raw
@@ -295,7 +310,7 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
         if (_sessionListenedSeconds % 10 == 0) {
           unawaited(cloudSync.pushPlaybackState(
             track: currentTrack!,
-            position: position,
+            position: _effectivePosition,
             isPlaying: true,
           ));
         }
@@ -314,7 +329,7 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('last_video_id', t.videoId);
-      await prefs.setInt('last_position_ms', position.inMilliseconds);
+      await prefs.setInt('last_position_ms', _effectivePosition.inMilliseconds);
     } catch (e) {
       debugPrint('[CARLITOS_ERR] _saveLocalPlaybackState: $e');
     }
@@ -412,8 +427,8 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
   void _bindMediaHandler() {
     final h = mediaHandler;
     if (h == null) return;
-    h.onPlay = () => engine.play();
-    h.onPause = () => engine.pause();
+    h.onPlay = _resumePlayback;
+    h.onPause = _pausePlayback;
     h.onNext = next;
     h.onPrevious = previous;
     h.onSeek = seek;
@@ -433,30 +448,42 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
 
   void _bindPlayerStreams() {
     _subs.add(engine.playingStream.listen((v) {
+      if (v) {
+        _expectingPlayback = true;
+      }
       if (isPlaying == v) return;
       isPlaying = v;
       mediaHandler?.syncState(
         isPlaying: isPlaying,
         isBuffering: isBuffering,
-        position: position,
+        position: _effectivePosition,
         track: currentTrack,
       );
       notifyListeners();
     }));
     _subs.add(engine.bufferingStream.listen((v) {
+      if (v) {
+        if (_expectingPlayback) {
+          _armBufferingWatchdog();
+        }
+      } else {
+        _cancelBufferingWatchdog();
+      }
       if (isBuffering == v) return;
       isBuffering = v;
       mediaHandler?.syncState(
         isPlaying: isPlaying,
         isBuffering: isBuffering,
-        position: position,
+        position: _effectivePosition,
         track: currentTrack,
       );
       notifyListeners();
     }));
     _subs.add(engine.positionStream.listen((v) {
       if (v > Duration.zero) _lastKnownPos = v;
-      positionNotifier.value = v;
+      if (_appInForeground) {
+        positionNotifier.value = v;
+      }
     }));
     _subs.add(engine.durationStream.listen((v) {
       duration = v;
@@ -482,30 +509,99 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
         unawaited(_recoverAtPosition(t, _lastKnownPos));
         return;
       }
+      _expectingPlayback = false;
+      _cancelBufferingWatchdog();
       next();
     }));
     _subs.add(engine.errorStream.listen((err) {
-      if (err.isNotEmpty) {
-        final t = currentTrack;
-        if (t != null && _retriedVideoId != t.videoId) {
+      if (err.isEmpty) return;
+      final t = currentTrack;
+      if (t != null && _autoReconnectCount < _maxAutoReconnects) {
+        final shouldReconnect =
+            _isRecoverableStreamError(err) || _retriedVideoId != t.videoId;
+        if (shouldReconnect && !_isAutoReconnecting) {
           _retriedVideoId = t.videoId;
-          unawaited(_retryWithFallback(t));
+          unawaited(_reconnectTrack(t, reason: err, allowOfflineCleanup: true));
           return;
         }
-        lastError = 'Audio: $err';
-        isBuffering = false;
-        notifyListeners();
       }
+      _expectingPlayback = false;
+      _cancelBufferingWatchdog();
+      lastError = 'Audio: $err';
+      isBuffering = false;
+      notifyListeners();
     }));
   }
 
+  static bool _isRecoverableStreamError(String err) {
+    final lower = err.toLowerCase();
+    return lower.contains('403') ||
+        lower.contains('source error') ||
+        lower.contains('network') ||
+        lower.contains('timeout') ||
+        lower.contains('timed out') ||
+        lower.contains('socket') ||
+        lower.contains('connection') ||
+        lower.contains('http') ||
+        lower.contains('eof') ||
+        lower.contains('host') ||
+        lower.contains('reset') ||
+        lower.contains('broken pipe') ||
+        lower.contains('ioexception') ||
+        lower.contains('failed to open') ||
+        lower.contains('410') ||
+        lower.contains('502') ||
+        lower.contains('503') ||
+        lower.contains('504');
+  }
+
+  void _cancelBufferingWatchdog() {
+    _bufferingWatchdog?.cancel();
+    _bufferingWatchdog = null;
+  }
+
+  void _armBufferingWatchdog() {
+    if (!_expectingPlayback) return;
+    if (_bufferingWatchdog?.isActive == true) return;
+    final track = currentTrack;
+    if (track == null) return;
+    final capturedReqId = _playRequestId;
+    _bufferingWatchdog = Timer(_bufferingWatchdogTimeout, () {
+      if (capturedReqId != _playRequestId) return;
+      if (!_expectingPlayback || !isBuffering) return;
+      final t = currentTrack;
+      if (t == null || t.videoId != track.videoId) return;
+      debugPrint(
+        '[CARLITOS_AUDIO] buffering watchdog triggered (>8s) for ${t.videoId}',
+      );
+      unawaited(_reconnectTrack(t, reason: 'buffering_timeout'));
+    });
+  }
+
+  Future<void> _pausePlayback() async {
+    _expectingPlayback = false;
+    _cancelBufferingWatchdog();
+    await engine.pause();
+  }
+
+  Future<void> _resumePlayback() async {
+    _expectingPlayback = true;
+    await engine.play();
+    if (isBuffering) {
+      _armBufferingWatchdog();
+    }
+  }
+
   Future<void> _recoverAtPosition(TrackItem track, Duration resumeAt) async {
+    _cancelBufferingWatchdog();
     final reqId = ++_playRequestId;
     _isRecoveringEof = true;
+    _expectingPlayback = true;
     try {
       isBuffering = true;
       lastError = null;
       notifyListeners();
+      _armBufferingWatchdog();
       final stream = await yt.getAudioStream(
         track.videoId,
         forceRefresh: true,
@@ -543,11 +639,33 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _retryWithFallback(TrackItem track) async {
+  Future<void> _reconnectTrack(
+    TrackItem track, {
+    required String reason,
+    bool allowOfflineCleanup = false,
+  }) async {
+    if (_isAutoReconnecting) return;
+    if (_autoReconnectCount >= _maxAutoReconnects) {
+      _expectingPlayback = false;
+      _cancelBufferingWatchdog();
+      lastError = 'No se pudo reconectar tras $_maxAutoReconnects intentos ($reason)';
+      isBuffering = false;
+      notifyListeners();
+      return;
+    }
+
+    _isAutoReconnecting = true;
+    _autoReconnectCount += 1;
+    _cancelBufferingWatchdog();
     final reqId = ++_playRequestId;
     final resumeAt = _lastKnownPos;
+    debugPrint(
+      '[CARLITOS_AUDIO] auto-reconnect #$_autoReconnectCount/$_maxAutoReconnects '
+      'videoId=${track.videoId} resumeAt=${resumeAt.inSeconds}s reason=$reason',
+    );
+
     try {
-      if (track.isDownloaded) {
+      if (allowOfflineCleanup && track.isDownloaded) {
         try {
           final f = File(track.localPath!);
           if (await f.exists()) await f.delete();
@@ -555,20 +673,19 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
           debugPrint('[CARLITOS_ERR] cleanup corrupt offline file: $e');
         }
         await db.updateLocalPath(track.videoId, null);
-        _updateTrackInLists(track.videoId, (t) => TrackItem(
-          videoId: t.videoId,
-          title: t.title,
-          artist: t.artist,
-          durationSeconds: t.durationSeconds,
-          thumbnailUrl: t.thumbnailUrl,
-          position: t.position,
-          localPath: null,
-          loudnessDb: t.loudnessDb,
-        ));
+        _updateTrackInLists(
+          track.videoId,
+          (t) => t.copyWith(clearLocalPath: true),
+        );
       }
+
       isBuffering = true;
       lastError = null;
       notifyListeners();
+      if (_expectingPlayback) {
+        _armBufferingWatchdog();
+      }
+
       final stream = await yt.getAudioStream(
         track.videoId,
         forceRefresh: true,
@@ -579,6 +696,8 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
       activeCodec = stream.codec;
       _currentLoudnessDb = stream.loudnessDb;
       await _applyAudioFilters();
+      if (reqId != _playRequestId) return;
+
       try {
         await engine.open(stream.url, headers: stream.headers, play: true);
       } catch (openErr) {
@@ -591,16 +710,29 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
         await engine.open(cachedPath, isLocal: true, play: true);
       }
       if (reqId != _playRequestId) return;
-      if (resumeAt > const Duration(seconds: 2)) {
+
+      _hasOpenedCurrent = true;
+      if (resumeAt > Duration.zero) {
         await Future.delayed(const Duration(milliseconds: 350));
         if (reqId != _playRequestId) return;
         await engine.seek(resumeAt);
       }
     } catch (e) {
       if (reqId != _playRequestId) return;
+      if (_autoReconnectCount < _maxAutoReconnects) {
+        _isAutoReconnecting = false;
+        await _reconnectTrack(track, reason: '$e');
+        return;
+      }
+      _expectingPlayback = false;
+      _cancelBufferingWatchdog();
       lastError = 'No se pudo reproducir: $e';
       isBuffering = false;
       notifyListeners();
+    } finally {
+      if (reqId == _playRequestId) {
+        _isAutoReconnecting = false;
+      }
     }
   }
 
@@ -677,7 +809,7 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
       _subs.add(session.becomingNoisyEventStream.listen((_) {
         if (isPlaying) {
           debugPrint('[CARLITOS_AUDIO] becomingNoisy -> pausing playback');
-          unawaited(engine.pause());
+          unawaited(_pausePlayback());
         }
       }));
       _subs.add(session.interruptionEventStream.listen((event) {
@@ -689,7 +821,7 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
             case AudioInterruptionType.unknown:
               if (isPlaying) {
                 _pausedByInterruption = true;
-                unawaited(engine.pause());
+                unawaited(_pausePlayback());
               }
           }
         } else {
@@ -699,7 +831,7 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
             case AudioInterruptionType.pause:
               if (_pausedByInterruption) {
                 _pausedByInterruption = false;
-                unawaited(engine.play());
+                unawaited(_resumePlayback());
               }
             case AudioInterruptionType.unknown:
               _pausedByInterruption = false;
@@ -800,7 +932,15 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
     }
     if (targetId == DatabaseService.defaultPlaylistId) {
       await switchPlaylist(DatabaseService.defaultPlaylistId);
-      return syncPlaylist(DatabaseService.defaultPlaylistId);
+      final res = await syncPlaylist(
+        playlistUrlOrId: DatabaseService.defaultPlaylistId,
+      );
+      return (
+        count: res.count,
+        unavailableCount: res.unavailableCount,
+        duplicateCount: res.duplicateCount,
+        error: res.error,
+      );
     }
     if (isSyncing) {
       return (count: allTracks.length, unavailableCount: 0, duplicateCount: 0, error: null);
@@ -860,8 +1000,8 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
   }
 
-  Future<({int count, int unavailableCount, int duplicateCount, String? error})>
-      syncPlaylist([String? playlistUrlOrId]) async {
+  Future<({int count, int unavailableCount, int duplicateCount, bool isIncremental, String? error})>
+      syncPlaylist({String? playlistUrlOrId, bool fullSync = false}) async {
     final targetId = (playlistUrlOrId != null && playlistUrlOrId.trim().isNotEmpty)
         ? yt.extractPlaylistId(playlistUrlOrId)
         : activePlaylistId;
@@ -869,7 +1009,14 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
     if (targetId != activePlaylistId &&
         targetId != DatabaseService.defaultPlaylistId &&
         !playlists.any((p) => p.id == targetId)) {
-      return addExternalPlaylist(targetId);
+      final res = await addExternalPlaylist(targetId);
+      return (
+        count: res.count,
+        unavailableCount: res.unavailableCount,
+        duplicateCount: res.duplicateCount,
+        isIncremental: false,
+        error: res.error,
+      );
     }
 
     if (isSyncing) {
@@ -877,22 +1024,38 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
         count: allTracks.length,
         unavailableCount: 0,
         duplicateCount: 0,
+        isIncremental: false,
         error: null,
       );
     }
     isSyncing = true;
     notifyListeners();
     try {
-      final fetched = await yt.fetchPlaylistTracks(targetId);
-      if (fetched.tracks.isEmpty) {
+      final existingTracks = !fullSync
+          ? (targetId == activePlaylistId ? allTracks : await db.loadTracks(targetId))
+          : const <TrackItem>[];
+      final knownIds = existingTracks.map((t) => t.videoId).toSet();
+      final fetched = await yt.fetchPlaylistTracks(
+        targetId,
+        knownIds: knownIds,
+        stopOnKnownBlock: !fullSync && knownIds.isNotEmpty,
+      );
+      if (!fetched.isIncremental && fetched.tracks.isEmpty) {
         return (
           count: allTracks.length,
           unavailableCount: fetched.unavailableCount,
           duplicateCount: fetched.duplicateCount,
+          isIncremental: false,
           error: 'La playlist está vacía o es privada',
         );
       }
-      await db.saveTracks(targetId, fetched.tracks);
+      if (fetched.isIncremental) {
+        if (fetched.tracks.isNotEmpty) {
+          await db.prependIncrementalTracks(targetId, fetched.tracks);
+        }
+      } else {
+        await db.saveTracks(targetId, fetched.tracks);
+      }
       if (targetId == activePlaylistId) {
         allTracks = await db.loadTracks(targetId);
         _rebuildDisplayTracks(reshuffle: sortMode == SortMode.shuffled);
@@ -913,6 +1076,7 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
         count: fetched.tracks.length,
         unavailableCount: fetched.unavailableCount,
         duplicateCount: fetched.duplicateCount,
+        isIncremental: fetched.isIncremental,
         error: null,
       );
     } catch (e) {
@@ -920,6 +1084,7 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
         count: allTracks.length,
         unavailableCount: 0,
         duplicateCount: 0,
+        isIncremental: false,
         error: '$e',
       );
     } finally {
@@ -971,6 +1136,14 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> playAt(int index) async {
     if (index < 0 || index >= queue.length) return;
+    _cancelBufferingWatchdog();
+    _autoReconnectCount = 0;
+    _isAutoReconnecting = false;
+    _expectingPlayback = true;
+    _lastKnownPos = Duration.zero;
+    if (_appInForeground) {
+      positionNotifier.value = Duration.zero;
+    }
     final reqId = ++_playRequestId;
     unawaited(_flushListeningSession());
     currentIndex = index;
@@ -987,6 +1160,7 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
       track: track,
     );
     notifyListeners();
+    _armBufferingWatchdog();
 
     try {
       String sourceUri;
@@ -1007,7 +1181,7 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
       } else {
         final stream = await yt.getAudioStream(
           track.videoId,
-          preferAacOrHls: Platform.isAndroid,
+          preferAacOrHls: false,
         );
         if (reqId != _playRequestId) return;
         sourceUri = stream.url;
@@ -1060,11 +1234,13 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
     } catch (e) {
       if (reqId != _playRequestId) return;
       debugPrint('Playback error for ${track.title}: $e');
-      if (_retriedVideoId != track.videoId) {
+      if (_autoReconnectCount < _maxAutoReconnects && !_isAutoReconnecting) {
         _retriedVideoId = track.videoId;
-        unawaited(_retryWithFallback(track));
+        unawaited(_reconnectTrack(track, reason: '$e', allowOfflineCleanup: true));
         return;
       }
+      _expectingPlayback = false;
+      _cancelBufferingWatchdog();
       lastError = 'No se pudo reproducir: $e';
       isBuffering = false;
       notifyListeners();
@@ -1082,7 +1258,11 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
       }
       return;
     }
-    await engine.playOrPause();
+    if (isPlaying) {
+      await _pausePlayback();
+    } else {
+      await _resumePlayback();
+    }
     unawaited(_saveLocalPlaybackState());
   }
 
@@ -1093,14 +1273,22 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> previous() async {
-    if (position.inSeconds > 3) {
-      await engine.seek(Duration.zero);
+    if (_effectivePosition.inSeconds > 3) {
+      await seek(Duration.zero);
     } else if (currentIndex > 0) {
       await playAt(currentIndex - 1);
     }
   }
 
-  Future<void> seek(Duration target) => engine.seek(target);
+  Future<void> seek(Duration target) {
+    if (target == Duration.zero) {
+      _lastKnownPos = Duration.zero;
+      if (_appInForeground) {
+        positionNotifier.value = Duration.zero;
+      }
+    }
+    return engine.seek(target);
+  }
 
   /// Real shuffle of the visible playlist & queue (keeps currently playing track at index 0)
   void shuffleQueue() {
@@ -1447,6 +1635,8 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     ytAuth.removeListener(notifyListeners);
     ytAuth.dispose();
+    _expectingPlayback = false;
+    _cancelBufferingWatchdog();
     _listenTimer?.cancel();
     _syncPollTimer?.cancel();
     unawaited(_flushListeningSession());

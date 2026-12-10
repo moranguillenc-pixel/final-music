@@ -15,6 +15,7 @@ class _CachedStream {
   final String codecLabel;
   final String mimeType;
   final String author;
+  final int bitrate;
   final double? loudnessDb;
   final Map<String, String> headers;
   final DateTime fetchedAt;
@@ -24,12 +25,15 @@ class _CachedStream {
     this.codecLabel,
     this.mimeType,
     this.author, {
+    this.bitrate = 0,
     this.loudnessDb,
     Map<String, String>? headers,
   })  : headers = headers ?? const {'User-Agent': YoutubeService.visionOsUa},
         fetchedAt = DateTime.now();
 
   bool get isFresh => DateTime.now().difference(fetchedAt).inHours < 4;
+  bool get isOpus => mimeType.contains('opus') || mimeType.contains('webm');
+  bool get isHls => mimeType.contains('mpegURL');
 }
 
 class PlaylistFetchResult {
@@ -38,6 +42,7 @@ class PlaylistFetchResult {
   final int duplicateCount;
   final int pagesFetched;
   final String? playlistTitle;
+  final bool isIncremental;
 
   const PlaylistFetchResult({
     required this.tracks,
@@ -45,6 +50,7 @@ class PlaylistFetchResult {
     required this.duplicateCount,
     required this.pagesFetched,
     this.playlistTitle,
+    this.isIncremental = false,
   });
 }
 
@@ -200,13 +206,23 @@ class YoutubeService {
         : const ['VISIONOS', 'ANDROID_VR', 'IOS'];
 
     Object? lastErr;
+    _CachedStream? bestFallback;
     for (var attempt = 0; attempt < clients.length; attempt++) {
       try {
-        return await _resolveOnce(
+        final entry = await _resolveOnce(
           videoId,
           preferAacOrHls: preferAacOrHls,
           clientProfile: clients[attempt],
         );
+        if (preferAacOrHls || entry.isOpus) {
+          _streamCache[videoId] = entry;
+          return entry;
+        }
+        // Keep highest-bitrate non-HLS AAC fallback while searching remaining clients for Opus.
+        if (bestFallback == null ||
+            (!entry.isHls && (bestFallback.isHls || entry.bitrate > bestFallback.bitrate))) {
+          bestFallback = entry;
+        }
       } catch (e) {
         lastErr = e;
         _visitorData = null;
@@ -214,6 +230,10 @@ class YoutubeService {
           await Future.delayed(Duration(milliseconds: 450 * (attempt + 1)));
         }
       }
+    }
+    if (bestFallback != null) {
+      _streamCache[videoId] = bestFallback;
+      return bestFallback;
     }
     throw Exception('Red inestable: $lastErr');
   }
@@ -357,15 +377,24 @@ class YoutubeService {
     if (preferAacOrHls) {
       final hls = streaming['hlsManifestUrl'] as String?;
       if (hls != null && hls.isNotEmpty && chosen == null) {
-        final entry = _CachedStream(hls, 'HLS AUDIO', 'application/x-mpegURL', author);
-        _streamCache[videoId] = entry;
-        return entry;
+        return _CachedStream(
+          hls,
+          'HLS AUDIO',
+          'application/x-mpegURL',
+          author,
+          headers: {
+            'User-Agent': clientUa,
+            'Origin': 'https://www.youtube.com',
+            'Referer': 'https://www.youtube.com/',
+          },
+        );
       }
     }
 
     if (chosen != null) {
       final mime = chosen['mimeType'] as String? ?? 'audio/mp4';
-      final kbps = (((chosen['bitrate'] as num?) ?? 128000) / 1000).round();
+      final bitrate = (chosen['bitrate'] as num?)?.toInt() ?? 0;
+      final kbps = ((bitrate > 0 ? bitrate : 128000) / 1000).round();
       final isOpus = mime.contains('opus') || mime.contains('webm');
       final label = '${isOpus ? "OPUS" : "AAC"} $kbps';
       final audioCfg =
@@ -380,21 +409,20 @@ class YoutubeService {
         'Origin': 'https://www.youtube.com',
         'Referer': 'https://www.youtube.com/',
       };
-      final entry = _CachedStream(
+      return _CachedStream(
         chosen['url'] as String,
         label,
         mime,
         author,
+        bitrate: bitrate,
         loudnessDb: loudnessDb,
         headers: streamHeaders,
       );
-      _streamCache[videoId] = entry;
-      return entry;
     }
 
     final hls = streaming['hlsManifestUrl'] as String?;
     if (hls != null && hls.isNotEmpty) {
-      final entry = _CachedStream(
+      return _CachedStream(
         hls,
         'HLS AUDIO',
         'application/x-mpegURL',
@@ -405,8 +433,6 @@ class YoutubeService {
           'Referer': 'https://www.youtube.com/',
         },
       );
-      _streamCache[videoId] = entry;
-      return entry;
     }
 
     throw Exception('Sin formato de audio para $videoId');
@@ -478,10 +504,17 @@ class YoutubeService {
   Future<PlaylistFetchResult> fetchPlaylistTracks(
     String playlistIdOrUrl, {
     int maxPages = 40,
+    Set<String> knownIds = const {},
+    bool stopOnKnownBlock = false,
   }) async {
     final id = _extractPlaylistId(playlistIdOrUrl);
-    final innerTubeResult = await _fetchPlaylistViaInnerTube(id, maxPages: maxPages);
-    if (innerTubeResult.tracks.isNotEmpty) {
+    final innerTubeResult = await _fetchPlaylistViaInnerTube(
+      id,
+      maxPages: maxPages,
+      knownIds: knownIds,
+      stopOnKnownBlock: stopOnKnownBlock,
+    );
+    if (innerTubeResult.tracks.isNotEmpty || innerTubeResult.isIncremental) {
       return innerTubeResult;
     }
 
@@ -569,6 +602,8 @@ class YoutubeService {
   Future<PlaylistFetchResult> _fetchPlaylistViaInnerTube(
     String playlistId, {
     int maxPages = 40,
+    Set<String> knownIds = const {},
+    bool stopOnKnownBlock = false,
   }) async {
     final browseId = playlistId.startsWith('VL') ? playlistId : 'VL$playlistId';
     const ctx = {
@@ -585,10 +620,31 @@ class YoutubeService {
     });
 
     var pagesFetched = 0;
+    var isIncremental = false;
     for (var page = 0; page < maxPages; page++) {
       pagesFetched++;
+      final pageStartIdx = list.length;
       final tokens = <String>[];
       _extractBrowseNodes(data, list, seenVideoIds, tokens, stats);
+
+      if (stopOnKnownBlock && knownIds.isNotEmpty && list.length > pageStartIdx) {
+        final pageTracks = list.sublist(pageStartIdx);
+        var trailingKnown = 0;
+        for (var i = pageTracks.length - 1; i >= 0; i--) {
+          if (knownIds.contains(pageTracks[i].videoId)) {
+            trailingKnown++;
+          } else {
+            break;
+          }
+        }
+        final knownOnPage = pageTracks.where((t) => knownIds.contains(t.videoId)).length;
+        if (trailingKnown >= 15 ||
+            (page >= 1 && knownOnPage / pageTracks.length >= 0.85)) {
+          isIncremental = true;
+          break;
+        }
+      }
+
       final nextToken = tokens.firstWhere(
         (tok) => !seenTokens.contains(tok),
         orElse: () => '',
@@ -600,21 +656,31 @@ class YoutubeService {
         'continuation': nextToken,
       });
     }
+
+    var pos = 0;
+    final resultTracks = isIncremental
+        ? [
+            for (final t in list)
+              if (!knownIds.contains(t.videoId)) t.copyWith(position: pos++),
+          ]
+        : list;
+
     debugPrint(
-      '[CARLITOS_SYNC] InnerTube pages=$pagesFetched tracks=${list.length} '
-      'unavailable=${stats.unavailableCount} duplicates=${stats.duplicateCount}',
+      '[CARLITOS_SYNC] InnerTube pages=$pagesFetched incremental=$isIncremental '
+      'tracks=${resultTracks.length} unavailable=${stats.unavailableCount} duplicates=${stats.duplicateCount}',
     );
-    final sample = list
+    final sample = resultTracks
         .take(3)
         .map((t) => '${t.title} (${t.videoId})=${t.durationSeconds}s [${t.formattedDuration}]')
         .join(' | ');
     debugPrint('[CARLITOS_SYNC] sample(3): $sample');
     return PlaylistFetchResult(
-      tracks: list,
+      tracks: resultTracks,
       unavailableCount: stats.unavailableCount,
       duplicateCount: stats.duplicateCount,
       pagesFetched: pagesFetched,
       playlistTitle: stats.playlistTitle,
+      isIncremental: isIncremental,
     );
   }
 
