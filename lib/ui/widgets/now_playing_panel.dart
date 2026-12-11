@@ -2,10 +2,15 @@ import 'dart:ui';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
 
+import '../../models/track_item.dart';
 import '../../services/audio_controller.dart';
+import '../../services/settings_controller.dart';
 import '../../theme/app_themes.dart';
 import 'animated_eq_bars.dart';
+import 'audio_spectrum_visualizer.dart';
+import 'editorial_vinyl_disc.dart';
 import 'eq_sheet.dart';
 import 'lyrics_view.dart';
 import 'tactile_interactive.dart';
@@ -34,7 +39,21 @@ class _NowPlayingPanelState extends State<NowPlayingPanel> {
     return '$m:${s.toString().padLeft(2, '0')}';
   }
 
-  Widget _buildAmbientBackdrop(AppThemeTokens t, String? thumbnailUrl, String? trackId) {
+  IconData _styleIcon(PlayerStyle style) => switch (style) {
+        PlayerStyle.classic => Icons.view_agenda_rounded,
+        PlayerStyle.spatialGlass => Icons.blur_on_rounded,
+        PlayerStyle.editorialVinyl => Icons.album_rounded,
+        PlayerStyle.spectrum => Icons.equalizer_rounded,
+      };
+
+  Widget _buildAmbientBackdrop(
+    AppThemeTokens t,
+    String? thumbnailUrl,
+    String? trackId, {
+    double topAlpha = 0.76,
+    double midAlpha = 0.85,
+    double bottomAlpha = 0.96,
+  }) {
     // Isolated RepaintBoundary so the blur is only rasterized when the track
     // changes — never on positionNotifier ticks, button presses or lyrics scroll.
     return RepaintBoundary(
@@ -64,8 +83,6 @@ class _NowPlayingPanelState extends State<NowPlayingPanel> {
                 ),
               ),
             ),
-          // Strong dark theme-tinted gradient (76% -> 85% -> 96%) keeps dark
-          // tactical themes (Batman/Nightwing) crisp even with bright album art.
           DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(
@@ -73,9 +90,9 @@ class _NowPlayingPanelState extends State<NowPlayingPanel> {
                 end: Alignment.bottomCenter,
                 stops: const [0.0, 0.52, 1.0],
                 colors: [
-                  t.bg.withValues(alpha: 0.76),
-                  t.bg.withValues(alpha: 0.85),
-                  t.bg.withValues(alpha: 0.96),
+                  t.bg.withValues(alpha: topAlpha),
+                  t.bg.withValues(alpha: midAlpha),
+                  t.bg.withValues(alpha: bottomAlpha),
                 ],
               ),
             ),
@@ -93,14 +110,15 @@ class _NowPlayingPanelState extends State<NowPlayingPanel> {
     String? tooltip,
     bool active = false,
     required AppThemeTokens t,
+    double boxSize = 48,
   }) {
     final child = TactileInteractive(
       onTap: onTap,
       pressedScale: 0.86,
       builder: (_, pressed, hovered) => AnimatedContainer(
         duration: const Duration(milliseconds: 140),
-        width: 48,
-        height: 48,
+        width: boxSize,
+        height: boxSize,
         alignment: Alignment.center,
         decoration: BoxDecoration(
           color: active
@@ -116,18 +134,363 @@ class _NowPlayingPanelState extends State<NowPlayingPanel> {
     return tooltip != null ? Tooltip(message: tooltip, child: child) : child;
   }
 
+  Widget _buildCodecPill(
+    AppThemeTokens t,
+    String pillText, {
+    bool frosted = false,
+  }) {
+    final content = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+      decoration: BoxDecoration(
+        color: t.surface.withValues(alpha: frosted ? 0.52 : 0.65),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: frosted
+              ? Colors.white.withValues(alpha: 0.18)
+              : t.border.withValues(alpha: 0.75),
+        ),
+      ),
+      child: Text(
+        pillText,
+        style: t.monoFont(TextStyle(
+          fontSize: 10.5,
+          fontWeight: FontWeight.w600,
+          color: t.secondary,
+          letterSpacing: 0.6,
+        )),
+      ),
+    );
+
+    if (!frosted) return content;
+
+    // BackdropFilter scoped strictly to the small codec pill to protect GPU/battery.
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(20),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+        child: content,
+      ),
+    );
+  }
+
+  Widget _buildTopActionButtons(
+    AppThemeTokens t,
+    AudioController audio,
+    PlayerStyle style, {
+    bool compact = false,
+  }) {
+    final box = compact ? 42.0 : 48.0;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _tactileIconControl(
+          t: t,
+          boxSize: box,
+          icon: _styleIcon(style),
+          size: 20,
+          color: t.textMuted,
+          tooltip: 'Estilo: ${style.label} (tocar para cambiar)',
+          onTap: () => audio.settings.cyclePlayerStyle(),
+        ),
+        const SizedBox(width: 2),
+        _tactileIconControl(
+          t: t,
+          boxSize: box,
+          icon: Icons.graphic_eq_rounded,
+          size: 22,
+          color: audio.eqEnabled ? t.primary : t.textPrimary,
+          active: audio.eqEnabled,
+          tooltip: 'Ecualizador y Normalización',
+          onTap: () => showEqualizerSheet(context, audio),
+        ),
+        const SizedBox(width: 2),
+        _tactileIconControl(
+          t: t,
+          boxSize: box,
+          icon: Icons.lyrics_rounded,
+          size: 22,
+          color: _showLyrics ? t.primary : t.textPrimary,
+          active: _showLyrics,
+          tooltip: _showLyrics ? 'Ver carátula' : 'Ver letras y traducción',
+          onTap: () => setState(() => _showLyrics = !_showLyrics),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSeekSection(AppThemeTokens t, AudioController audio, TrackItem? track) {
+    return ValueListenableBuilder<Duration>(
+      valueListenable: audio.positionNotifier,
+      builder: (context, pos, _) {
+        return Column(
+          children: [
+            WaveformSeekBar(
+              trackId: track?.videoId ?? 'idle',
+              position: pos,
+              duration: audio.duration,
+              activeColor: t.primary,
+              inactiveColor: t.textMuted.withValues(alpha: 0.28),
+              onSeek: audio.seek,
+            ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  _fmt(pos),
+                  style: t.monoFont(TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: t.textMuted,
+                  )),
+                ),
+                Text(
+                  _fmt(audio.duration),
+                  style: t.monoFont(TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: t.textMuted,
+                  )),
+                ),
+              ],
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildPlaybackControls(
+    AppThemeTokens t,
+    AudioController audio,
+    TrackItem? track, {
+    bool roundedRectPlay = false,
+  }) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        _tactileIconControl(
+          t: t,
+          icon: Icons.shuffle_rounded,
+          size: 22,
+          color: t.textMuted,
+          tooltip: 'Mezclar cola',
+          onTap: audio.shuffleQueue,
+        ),
+        _tactileIconControl(
+          t: t,
+          icon: Icons.skip_previous_rounded,
+          size: 36,
+          color: t.textPrimary,
+          tooltip: 'Anterior',
+          onTap: audio.previous,
+        ),
+        TactileInteractive(
+          pressedScale: 0.90,
+          onTap: track == null ? () => audio.playAt(0) : audio.togglePlayPause,
+          builder: (_, pressed, hovered) => AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            width: roundedRectPlay ? 76 : 68,
+            height: roundedRectPlay ? 60 : 68,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: t.primary,
+              shape: roundedRectPlay ? BoxShape.rectangle : BoxShape.circle,
+              borderRadius: roundedRectPlay ? BorderRadius.circular(20) : null,
+              boxShadow: [
+                BoxShadow(
+                  color: t.primary.withValues(
+                    alpha: pressed ? 0.50 : (hovered ? 0.42 : 0.34),
+                  ),
+                  blurRadius: pressed ? 24 : 20,
+                  spreadRadius: 1,
+                ),
+              ],
+            ),
+            child: audio.isBuffering
+                ? Padding(
+                    padding: const EdgeInsets.all(18),
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.6,
+                      color: t.bg,
+                    ),
+                  )
+                : AnimatedPlayPauseIcon(
+                    isPlaying: audio.isPlaying,
+                    size: 36,
+                    color: t.bg,
+                  ),
+          ),
+        ),
+        _tactileIconControl(
+          t: t,
+          icon: Icons.skip_next_rounded,
+          size: 36,
+          color: t.textPrimary,
+          tooltip: 'Siguiente',
+          onTap: audio.next,
+        ),
+        _tactileIconControl(
+          t: t,
+          icon: Icons.translate_rounded,
+          size: 22,
+          color: _showLyrics ? t.primary : t.textMuted,
+          active: _showLyrics,
+          tooltip: 'Letras y Traducción',
+          onTap: () => setState(() => _showLyrics = !_showLyrics),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTitleBlock(
+    AppThemeTokens t,
+    AudioController audio,
+    TrackItem? track, {
+    bool editorial = false,
+  }) {
+    if (track == null) {
+      return SizedBox(
+        width: double.infinity,
+        child: Text(
+          'Elige una canción o presiona Mezclar',
+          textAlign: editorial ? TextAlign.center : TextAlign.left,
+          style: t.bodyFont(TextStyle(fontSize: 15, color: t.textMuted)),
+        ),
+      );
+    }
+
+    final titleStyle = editorial
+        ? GoogleFonts.playfairDisplay(
+            fontSize: 25,
+            fontWeight: FontWeight.w700,
+            letterSpacing: -0.2,
+            height: 1.15,
+            color: t.textPrimary,
+          )
+        : t.headingFont(TextStyle(
+            fontSize: 23,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -0.3,
+            color: t.textPrimary,
+          ));
+
+    final artistStyle = editorial
+        ? t.monoFont(TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 1.2,
+            color: t.textMuted,
+          ))
+        : t.bodyFont(TextStyle(
+            fontSize: 14.5,
+            fontWeight: FontWeight.w500,
+            color: t.textMuted,
+          ));
+
+    return SizedBox(
+      width: double.infinity,
+      child: Column(
+        crossAxisAlignment:
+            editorial ? CrossAxisAlignment.center : CrossAxisAlignment.start,
+        children: [
+          HeroMode(
+            enabled: widget.enableHero,
+            child: Hero(
+              tag: 'title_${track.videoId}',
+              child: Material(
+                type: MaterialType.transparency,
+                child: Text(
+                  track.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: editorial ? TextAlign.center : TextAlign.left,
+                  style: titleStyle,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            editorial ? track.displayArtist.toUpperCase() : track.displayArtist,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: editorial ? TextAlign.center : TextAlign.left,
+            style: artistStyle,
+          ),
+          if (audio.lastError != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              audio.lastError!,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              textAlign: editorial ? TextAlign.center : TextAlign.left,
+              style: t.monoFont(const TextStyle(
+                fontSize: 11,
+                color: Colors.redAccent,
+              )),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _stageSwitcher(Widget visualStage, AudioController audio) {
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 300),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      transitionBuilder: (child, animation) {
+        final scale = Tween<double>(begin: 0.96, end: 1.0).animate(animation);
+        return FadeTransition(
+          opacity: animation,
+          child: ScaleTransition(scale: scale, child: child),
+        );
+      },
+      child: _showLyrics
+          ? LyricsView(key: const ValueKey('lyrics'), audio: audio)
+          : visualStage,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = AppThemeTokens.of(context);
     final audio = widget.audio;
-    final track = audio.currentTrack;
 
-    final pillText = [
-      audio.activeCodec,
-      if (audio.normalizeLoudness) 'NORM',
-      if (audio.eqEnabled) 'EQ',
-    ].join(' • ');
+    return AnimatedBuilder(
+      animation: audio.settings,
+      builder: (context, _) {
+        final style = audio.settings.playerStyle;
+        final track = audio.currentTrack;
+        final pillText = [
+          audio.activeCodec,
+          if (audio.normalizeLoudness) 'NORM',
+          if (audio.eqEnabled) 'EQ',
+        ].join(' • ');
 
+        return switch (style) {
+          PlayerStyle.classic => _buildClassicLayout(t, audio, track, pillText, style),
+          PlayerStyle.spatialGlass =>
+            _buildSpatialGlassLayout(t, audio, track, pillText, style),
+          PlayerStyle.editorialVinyl =>
+            _buildEditorialVinylLayout(t, audio, track, pillText, style),
+          PlayerStyle.spectrum => _buildSpectrumLayout(t, audio, track, pillText, style),
+        };
+      },
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // STYLE 1: CLASSIC (original tactical layout preserved intact)
+  // ---------------------------------------------------------------------------
+  Widget _buildClassicLayout(
+    AppThemeTokens t,
+    AudioController audio,
+    TrackItem? track,
+    String pillText,
+    PlayerStyle style,
+  ) {
     return Stack(
       children: [
         Positioned.fill(
@@ -138,253 +501,400 @@ class _NowPlayingPanelState extends State<NowPlayingPanel> {
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
             child: Column(
               children: [
-                // Top telemetry & mode toggles
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: t.surface.withValues(alpha: 0.65),
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: t.border.withValues(alpha: 0.75)),
-                      ),
-                      child: Text(
-                        pillText,
-                        style: t.monoFont(TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w600,
-                          color: t.secondary,
-                          letterSpacing: 0.6,
-                        )),
-                      ),
-                    ),
-                    Row(
-                      children: [
-                        _tactileIconControl(
-                          t: t,
-                          icon: Icons.graphic_eq_rounded,
-                          size: 22,
-                          color: audio.eqEnabled ? t.primary : t.textPrimary,
-                          active: audio.eqEnabled,
-                          tooltip: 'Ecualizador y Normalización',
-                          onTap: () => showEqualizerSheet(context, audio),
-                        ),
-                        const SizedBox(width: 4),
-                        _tactileIconControl(
-                          t: t,
-                          icon: Icons.lyrics_rounded,
-                          size: 22,
-                          color: _showLyrics ? t.primary : t.textPrimary,
-                          active: _showLyrics,
-                          tooltip: _showLyrics ? 'Ver carátula' : 'Ver letras y traducción',
-                          onTap: () => setState(() => _showLyrics = !_showLyrics),
-                        ),
-                      ],
-                    ),
+                    Flexible(child: _buildCodecPill(t, pillText)),
+                    _buildTopActionButtons(t, audio, style),
                   ],
                 ),
-                const SizedBox(height: 12),
-
-                // Main Stage: Artwork <-> Synced Lyrics over the same ambient blur
+                const SizedBox(height: 6),
                 Expanded(
-                  child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 300),
-                    switchInCurve: Curves.easeOutCubic,
-                    switchOutCurve: Curves.easeInCubic,
-                    transitionBuilder: (child, animation) {
-                      final scale = Tween<double>(begin: 0.96, end: 1.0).animate(animation);
-                      return FadeTransition(
-                        opacity: animation,
-                        child: ScaleTransition(scale: scale, child: child),
-                      );
-                    },
-                    child: _showLyrics
-                        ? LyricsView(key: const ValueKey('lyrics'), audio: audio)
-                        : _buildArtworkStage(t, audio),
+                  child: _stageSwitcher(_buildArtworkStage(t, audio), audio),
+                ),
+                SizedBox(height: _showLyrics ? 8 : 14),
+                _buildTitleBlock(t, audio, track),
+                const SizedBox(height: 12),
+                _buildSeekSection(t, audio, track),
+                const SizedBox(height: 12),
+                _buildPlaybackControls(t, audio, track),
+                const SizedBox(height: 6),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // STYLE 2: SPATIAL GLASS (full-bleed proportional art + floating codec pill + deck)
+  // ---------------------------------------------------------------------------
+  Widget _buildSpatialGlassLayout(
+    AppThemeTokens t,
+    AudioController audio,
+    TrackItem? track,
+    String pillText,
+    PlayerStyle style,
+  ) {
+    final fullBleedArt = LayoutBuilder(
+      key: const ValueKey('spatial_art'),
+      builder: (context, constraints) {
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            if (track != null)
+              HeroMode(
+                enabled: widget.enableHero,
+                child: Hero(
+                  tag: 'art_${track.videoId}',
+                  child: CachedNetworkImage(
+                    imageUrl: track.thumbnailUrl,
+                    fit: BoxFit.cover,
+                    width: constraints.maxWidth,
+                    height: constraints.maxHeight,
+                    errorWidget: (_, _, _) => Container(
+                      color: t.surface,
+                      child: Icon(
+                        Icons.music_note_rounded,
+                        size: 76,
+                        color: t.textMuted,
+                      ),
+                    ),
                   ),
                 ),
-                const SizedBox(height: 14),
+              )
+            else
+              Container(
+                color: t.surface,
+                child: Icon(
+                  Icons.music_note_rounded,
+                  size: 76,
+                  color: t.primary,
+                ),
+              ),
+            // Top subtle vignette for icon legibility + bottom smooth fade into t.bg
+            DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  stops: const [0.0, 0.24, 0.65, 1.0],
+                  colors: [
+                    t.bg.withValues(alpha: 0.62),
+                    Colors.transparent,
+                    t.bg.withValues(alpha: 0.35),
+                    t.bg,
+                  ],
+                ),
+              ),
+            ),
+            // Floating frosted codec pill in bottom-left corner of the artwork
+            Positioned(
+              left: 16,
+              bottom: 14,
+              child: _buildCodecPill(t, pillText, frosted: true),
+            ),
+          ],
+        );
+      },
+    );
 
-                // Left-aligned Track Title & Artist (Mochy + Tactical hierarchy)
-                SizedBox(
-                  width: double.infinity,
-                  child: track != null
-                      ? Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            HeroMode(
-                              enabled: widget.enableHero,
-                              child: Hero(
-                                tag: 'title_${track.videoId}',
-                                child: Material(
-                                  type: MaterialType.transparency,
-                                  child: Text(
-                                    track.title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    textAlign: TextAlign.left,
-                                    style: t.headingFont(TextStyle(
-                                      fontSize: 23,
-                                      fontWeight: FontWeight.w800,
-                                      letterSpacing: -0.3,
-                                      color: t.textPrimary,
-                                    )),
-                                  ),
-                                ),
-                              ),
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: _buildAmbientBackdrop(
+            t,
+            track?.thumbnailUrl,
+            track?.videoId,
+            topAlpha: 0.82,
+            midAlpha: 0.90,
+            bottomAlpha: 0.98,
+          ),
+        ),
+        Column(
+          children: [
+            // Proportional full-bleed top stage (artwork or synced lyrics)
+            Expanded(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  _showLyrics
+                      ? SafeArea(
+                          bottom: false,
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 48, 16, 4),
+                            child: LyricsView(
+                              key: const ValueKey('lyrics'),
+                              audio: audio,
                             ),
-                            const SizedBox(height: 4),
-                            Text(
-                              track.displayArtist,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              textAlign: TextAlign.left,
-                              style: t.bodyFont(TextStyle(
-                                fontSize: 14.5,
-                                fontWeight: FontWeight.w500,
-                                color: t.textMuted,
-                              )),
-                            ),
-                            if (audio.lastError != null) ...[
-                              const SizedBox(height: 6),
-                              Text(
-                                audio.lastError!,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: t.monoFont(const TextStyle(
-                                  fontSize: 11,
-                                  color: Colors.redAccent,
-                                )),
-                              ),
-                            ],
-                          ],
+                          ),
                         )
-                      : Text(
-                          'Elige una canción o presiona Mezclar',
-                          style: t.bodyFont(TextStyle(fontSize: 15, color: t.textMuted)),
+                      : AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 300),
+                          child: fullBleedArt,
                         ),
-                ),
-                const SizedBox(height: 12),
-
-                // Waveform Seek Bar (isolated ValueListenableBuilder + 48px touch area)
-                ValueListenableBuilder<Duration>(
-                  valueListenable: audio.positionNotifier,
-                  builder: (context, pos, _) {
-                    return Column(
-                      children: [
-                        WaveformSeekBar(
-                          trackId: track?.videoId ?? 'idle',
-                          position: pos,
-                          duration: audio.duration,
-                          activeColor: t.primary,
-                          inactiveColor: t.textMuted.withValues(alpha: 0.28),
-                          onSeek: audio.seek,
-                        ),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              _fmt(pos),
-                              style: t.monoFont(TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w600,
-                                color: t.textMuted,
-                              )),
+                  // Floating top controls over the full-bleed artwork
+                  SafeArea(
+                    bottom: false,
+                    child: Align(
+                      alignment: Alignment.topRight,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: t.bg.withValues(alpha: 0.55),
+                            borderRadius: BorderRadius.circular(28),
+                            border: Border.all(
+                              color: t.border.withValues(alpha: 0.5),
                             ),
-                            Text(
-                              _fmt(audio.duration),
-                              style: t.monoFont(TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w600,
-                                color: t.textMuted,
-                              )),
-                            ),
-                          ],
+                          ),
+                          child: _buildTopActionButtons(
+                            t,
+                            audio,
+                            style,
+                            compact: true,
+                          ),
                         ),
-                      ],
-                    );
-                  },
-                ),
-                const SizedBox(height: 12),
-
-                // Tactile Playback Controls
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    _tactileIconControl(
-                      t: t,
-                      icon: Icons.shuffle_rounded,
-                      size: 22,
-                      color: t.textMuted,
-                      tooltip: 'Mezclar cola',
-                      onTap: audio.shuffleQueue,
-                    ),
-                    _tactileIconControl(
-                      t: t,
-                      icon: Icons.skip_previous_rounded,
-                      size: 36,
-                      color: t.textPrimary,
-                      tooltip: 'Anterior',
-                      onTap: audio.previous,
-                    ),
-                    TactileInteractive(
-                      pressedScale: 0.90,
-                      onTap: track == null
-                          ? () => audio.playAt(0)
-                          : audio.togglePlayPause,
-                      builder: (_, pressed, hovered) => AnimatedContainer(
-                        duration: const Duration(milliseconds: 180),
-                        width: 68,
-                        height: 68,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: t.primary,
-                          shape: BoxShape.circle,
-                          boxShadow: [
-                            BoxShadow(
-                              color: t.primary.withValues(
-                                alpha: pressed ? 0.50 : (hovered ? 0.42 : 0.34),
-                              ),
-                              blurRadius: pressed ? 24 : 20,
-                              spreadRadius: 1,
-                            ),
-                          ],
-                        ),
-                        child: audio.isBuffering
-                            ? Padding(
-                                padding: const EdgeInsets.all(20),
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2.6,
-                                  color: t.bg,
-                                ),
-                              )
-                            : AnimatedPlayPauseIcon(
-                                isPlaying: audio.isPlaying,
-                                size: 36,
-                                color: t.bg,
-                              ),
                       ),
                     ),
-                    _tactileIconControl(
-                      t: t,
-                      icon: Icons.skip_next_rounded,
-                      size: 36,
-                      color: t.textPrimary,
-                      tooltip: 'Siguiente',
-                      onTap: audio.next,
-                    ),
-                    _tactileIconControl(
-                      t: t,
-                      icon: Icons.translate_rounded,
-                      size: 22,
-                      color: _showLyrics ? t.primary : t.textMuted,
-                      active: _showLyrics,
-                      tooltip: 'Letras y Traducción',
-                      onTap: () => setState(() => _showLyrics = !_showLyrics),
+                  ),
+                ],
+              ),
+            ),
+            // Frosted Deck bottom panel using active theme tokens
+            SafeArea(
+              top: false,
+              child: Container(
+                margin: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+                padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
+                decoration: BoxDecoration(
+                  color: t.surface.withValues(alpha: 0.86),
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(color: t.border.withValues(alpha: 0.8)),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.36),
+                      blurRadius: 24,
+                      offset: const Offset(0, 10),
                     ),
                   ],
                 ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _buildTitleBlock(t, audio, track),
+                    const SizedBox(height: 10),
+                    _buildSeekSection(t, audio, track),
+                    const SizedBox(height: 10),
+                    _buildPlaybackControls(
+                      t,
+                      audio,
+                      track,
+                      roundedRectPlay: true,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // STYLE 3: EDITORIAL VINYL (spinning disc + serif typography on active theme)
+  // ---------------------------------------------------------------------------
+  Widget _buildEditorialVinylLayout(
+    AppThemeTokens t,
+    AudioController audio,
+    TrackItem? track,
+    String pillText,
+    PlayerStyle style,
+  ) {
+    final vinylStage = Padding(
+      key: const ValueKey('editorial_vinyl'),
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: EditorialVinylDisc(
+        isPlaying: audio.isPlaying,
+        thumbnailUrl: track?.thumbnailUrl,
+        trackId: track?.videoId,
+        primaryColor: t.primary,
+        borderColor: t.border,
+        surfaceColor: t.surface,
+        textMutedColor: t.textMuted,
+        enableHero: widget.enableHero,
+      ),
+    );
+
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: _buildAmbientBackdrop(
+            t,
+            track?.thumbnailUrl,
+            track?.videoId,
+            topAlpha: 0.84,
+            midAlpha: 0.91,
+            bottomAlpha: 0.98,
+          ),
+        ),
+        SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+            child: Column(
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Flexible(child: _buildCodecPill(t, pillText)),
+                    _buildTopActionButtons(t, audio, style),
+                  ],
+                ),
+                SizedBox(height: _showLyrics ? 4 : 8),
+                Expanded(
+                  child: _stageSwitcher(vinylStage, audio),
+                ),
+                if (!_showLyrics) ...[
+                  const SizedBox(height: 12),
+                  // Editorial divider accent
+                  Container(
+                    width: 34,
+                    height: 2,
+                    decoration: BoxDecoration(
+                      color: t.primary.withValues(alpha: 0.75),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ],
+                SizedBox(height: _showLyrics ? 8 : 12),
+                _buildTitleBlock(t, audio, track, editorial: true),
+                const SizedBox(height: 12),
+                _buildSeekSection(t, audio, track),
+                const SizedBox(height: 12),
+                _buildPlaybackControls(t, audio, track),
+                const SizedBox(height: 6),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // STYLE 4: SPECTRUM (symmetric mirrored visualizer + compact artwork & controls)
+  // ---------------------------------------------------------------------------
+  Widget _buildSpectrumLayout(
+    AppThemeTokens t,
+    AudioController audio,
+    TrackItem? track,
+    String pillText,
+    PlayerStyle style,
+  ) {
+    final brightAccent = Color.lerp(t.primary, Colors.white, 0.38) ?? t.primary;
+
+    final spectrumStage = LayoutBuilder(
+      key: const ValueKey('spectrum_stage'),
+      builder: (context, constraints) {
+        final vizHeight = (constraints.maxHeight * 0.72).clamp(130.0, 260.0);
+        return Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AudioSpectrumVisualizer(
+                isPlaying: audio.isPlaying,
+                trackId: track?.videoId ?? 'idle',
+                secondaryColor: t.secondary,
+                primaryColor: t.primary,
+                brightAccentColor: brightAccent,
+                barCount: 40,
+                height: vizHeight,
+              ),
+              const SizedBox(height: 10),
+              Text(
+                audio.isPlaying ? 'ESPECTRO ACTIVO' : 'EN PAUSA',
+                style: t.monoFont(TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 2.0,
+                  color: t.textMuted.withValues(alpha: 0.7),
+                )),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: _buildAmbientBackdrop(
+            t,
+            track?.thumbnailUrl,
+            track?.videoId,
+            topAlpha: 0.80,
+            midAlpha: 0.89,
+            bottomAlpha: 0.97,
+          ),
+        ),
+        SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+            child: Column(
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Flexible(child: _buildCodecPill(t, pillText)),
+                    _buildTopActionButtons(t, audio, style),
+                  ],
+                ),
+                SizedBox(height: _showLyrics ? 4 : 10),
+                Expanded(
+                  child: _stageSwitcher(spectrumStage, audio),
+                ),
+                SizedBox(height: _showLyrics ? 8 : 14),
+                // Compact artwork + title/artist row below the spectrum
+                Row(
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: Container(
+                        width: 56,
+                        height: 56,
+                        color: t.surface,
+                        child: track != null
+                            ? HeroMode(
+                                enabled: widget.enableHero,
+                                child: Hero(
+                                  tag: 'art_${track.videoId}',
+                                  child: CachedNetworkImage(
+                                    imageUrl: track.thumbnailUrl,
+                                    memCacheWidth: 160,
+                                    fit: BoxFit.cover,
+                                    errorWidget: (_, _, _) => Icon(
+                                      Icons.music_note_rounded,
+                                      color: t.textMuted,
+                                    ),
+                                  ),
+                                ),
+                              )
+                            : Icon(Icons.music_note_rounded, color: t.primary),
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(child: _buildTitleBlock(t, audio, track)),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                _buildSeekSection(t, audio, track),
+                const SizedBox(height: 12),
+                _buildPlaybackControls(t, audio, track),
                 const SizedBox(height: 6),
               ],
             ),

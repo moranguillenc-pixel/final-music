@@ -23,7 +23,7 @@ class DatabaseService {
     final dbPath = p.join(dir.path, 'carlitos_music.db');
     _db = await openDatabase(
       dbPath,
-      version: 6,
+      version: 8,
       onCreate: (database, version) async {
         await database.execute('''
           CREATE TABLE tracks (
@@ -46,7 +46,8 @@ class DatabaseService {
           CREATE TABLE lyrics_cache (
             video_id TEXT PRIMARY KEY,
             lrc_raw TEXT NOT NULL,
-            translated_json TEXT
+            translated_json TEXT,
+            lyrics_offset_ms INTEGER NOT NULL DEFAULT 0
           )
         ''');
         await _createHistoryTable(database);
@@ -104,6 +105,19 @@ class DatabaseService {
         }
         if (oldVersion < 6) {
           await _createPlaylistsTable(database);
+        }
+        if (oldVersion < 7) {
+          try {
+            await database.execute(
+              'ALTER TABLE lyrics_cache ADD COLUMN lyrics_offset_ms INTEGER NOT NULL DEFAULT 0',
+            );
+          } catch (e) {
+            debugPrint('[CARLITOS_DB] lyrics_offset_ms migration note: $e');
+          }
+        }
+        if (oldVersion < 8) {
+          // Purge stale lyrics cached before strict artist + <=4s duration gates.
+          await database.delete('lyrics_cache');
         }
       },
       onOpen: (database) async {
@@ -452,6 +466,7 @@ class DatabaseService {
     );
     if (rows.isEmpty) return (null, null);
     final raw = rows.first['lrc_raw'] as String?;
+    if (raw == null || raw.trim().isEmpty) return (null, null);
     final transRaw = rows.first['translated_json'] as String?;
     List<String>? trans;
     if (transRaw != null) {
@@ -601,14 +616,54 @@ class DatabaseService {
     List<String>? translations,
   }) async {
     final database = await db;
-    await database.insert(
+    await database.rawInsert(
+      '''
+      INSERT INTO lyrics_cache (video_id, lrc_raw, translated_json, lyrics_offset_ms)
+      VALUES (?, ?, ?, 0)
+      ON CONFLICT(video_id) DO UPDATE SET
+        lrc_raw = excluded.lrc_raw,
+        translated_json = excluded.translated_json
+      ''',
+      [
+        videoId,
+        lrcRaw,
+        translations != null ? jsonEncode(translations) : null,
+      ],
+    );
+  }
+
+  Future<void> deleteLyricsCache(String videoId) async {
+    final database = await db;
+    await database.delete(
       'lyrics_cache',
-      {
-        'video_id': videoId,
-        'lrc_raw': lrcRaw,
-        'translated_json': translations != null ? jsonEncode(translations) : null,
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
+      where: 'video_id = ?',
+      whereArgs: [videoId],
+    );
+  }
+
+  Future<int> getLyricsOffsetMs(String videoId) async {
+    final database = await db;
+    final rows = await database.query(
+      'lyrics_cache',
+      columns: ['lyrics_offset_ms'],
+      where: 'video_id = ?',
+      whereArgs: [videoId],
+      limit: 1,
+    );
+    if (rows.isEmpty) return 0;
+    return (rows.first['lyrics_offset_ms'] as num?)?.toInt() ?? 0;
+  }
+
+  Future<void> saveLyricsOffsetMs(String videoId, int offsetMs) async {
+    final database = await db;
+    await database.rawInsert(
+      '''
+      INSERT INTO lyrics_cache (video_id, lrc_raw, lyrics_offset_ms)
+      VALUES (?, '', ?)
+      ON CONFLICT(video_id) DO UPDATE SET
+        lyrics_offset_ms = excluded.lyrics_offset_ms
+      ''',
+      [videoId, offsetMs],
     );
   }
 }

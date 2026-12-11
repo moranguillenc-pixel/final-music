@@ -133,6 +133,91 @@ class SettingsScreen extends StatelessWidget {
 
             const SizedBox(height: 22),
 
+            // Section: Estilo del Reproductor
+            _sectionHeader(t, 'ESTILO DEL REPRODUCTOR'),
+            const SizedBox(height: 8),
+            GridView.count(
+              crossAxisCount: 2,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              crossAxisSpacing: 10,
+              mainAxisSpacing: 10,
+              childAspectRatio: 2.15,
+              children: PlayerStyle.values.map((style) {
+                final selected = settings.playerStyle == style;
+                final icon = switch (style) {
+                  PlayerStyle.classic => Icons.view_agenda_rounded,
+                  PlayerStyle.spatialGlass => Icons.blur_on_rounded,
+                  PlayerStyle.editorialVinyl => Icons.album_rounded,
+                  PlayerStyle.spectrum => Icons.equalizer_rounded,
+                };
+                return InkWell(
+                  borderRadius: BorderRadius.circular(t.cardRadius),
+                  onTap: () => settings.setPlayerStyle(style),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 200),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: selected ? t.surfaceHigh : t.surface,
+                      borderRadius: BorderRadius.circular(t.cardRadius),
+                      border: Border.all(
+                        color: selected ? t.primary : t.border,
+                        width: selected ? 1.8 : 1.0,
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Icon(
+                              icon,
+                              size: 18,
+                              color: selected ? t.primary : t.textMuted,
+                            ),
+                            if (selected)
+                              Icon(
+                                Icons.check_circle_rounded,
+                                size: 16,
+                                color: t.primary,
+                              ),
+                          ],
+                        ),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              style.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: t.headingFont(TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: t.textPrimary,
+                              )),
+                            ),
+                            Text(
+                              style.subtitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: t.bodyFont(TextStyle(
+                                fontSize: 10.5,
+                                color: t.textMuted,
+                              )),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+
+            const SizedBox(height: 22),
+
             // Section: Tamaño de letra
             _sectionHeader(t, 'TEXTO Y LEGIBILIDAD'),
             const SizedBox(height: 8),

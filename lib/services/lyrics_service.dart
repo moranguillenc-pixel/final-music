@@ -168,18 +168,24 @@ class LyricsService {
   Future<List<LyricLine>> fetchLyrics(
     TrackItem track, {
     int? actualDurationSec,
+    bool forceRefresh = false,
   }) async {
-    // Step 1: SQLite local cache (instant + offline)
-    final (cachedRaw, cachedTrans) = await _db.getCachedLyrics(track.videoId);
-    if (cachedRaw != null) {
-      final parsed = _parseLrc(cachedRaw);
-      if (cachedTrans != null && cachedTrans.length == parsed.length) {
-        return [
-          for (var i = 0; i < parsed.length; i++)
-            parsed[i].copyWith(translation: cachedTrans[i]),
-        ];
+    if (forceRefresh) {
+      _notFoundCache.remove(track.videoId);
+      await _db.deleteLyricsCache(track.videoId);
+    } else {
+      // Step 1: SQLite local cache (instant + offline)
+      final (cachedRaw, cachedTrans) = await _db.getCachedLyrics(track.videoId);
+      if (cachedRaw != null) {
+        final parsed = _parseLrc(cachedRaw);
+        if (cachedTrans != null && cachedTrans.length == parsed.length) {
+          return [
+            for (var i = 0; i < parsed.length; i++)
+              parsed[i].copyWith(translation: cachedTrans[i]),
+          ];
+        }
+        return parsed;
       }
-      return parsed;
     }
 
     // RAM-only miss cache for the current session
@@ -243,9 +249,15 @@ class LyricsService {
               .timeout(_httpTimeout);
           if (resp.statusCode == 200) {
             final m = jsonDecode(resp.body) as Map<String, dynamic>;
+            final candDur = (m['duration'] as num?)?.round() ?? 0;
+            final durDiff = (candDur > 0 && durationSec > 0)
+                ? (candDur - durationSec).abs()
+                : 999;
             final synced = (m['syncedLyrics'] as String?)?.trim() ?? '';
             final plain = (m['plainLyrics'] as String?)?.trim() ?? '';
-            if (synced.isNotEmpty) return synced;
+            // Only trust syncedLyrics when duration matches within <= 4s;
+            // otherwise fall back to plainLyrics (proportional auto-scroll).
+            if (synced.isNotEmpty && durDiff <= 4) return synced;
             if (plain.isNotEmpty) return plain;
           }
         } catch (e) {
@@ -375,7 +387,12 @@ class LyricsService {
         continue;
       }
 
-      var score = synced.isNotEmpty ? 50 : 20;
+      // Strict sync gate: only accept syncedLyrics when |lrcDuration - trackDuration| <= 4s.
+      final allowSynced = synced.isNotEmpty &&
+          (durationSec <= 0 || (candDur > 0 && durDiff <= 4));
+      if (!allowSynced && plain.isEmpty) continue;
+
+      var score = allowSynced ? 50 : 20;
       if (durationSec > 0) {
         score += (16 - durDiff * 2);
       }
@@ -401,7 +418,14 @@ class LyricsService {
     if (best == null) return null;
     final synced = (best['syncedLyrics'] as String?)?.trim() ?? '';
     final plain = (best['plainLyrics'] as String?)?.trim() ?? '';
-    return synced.isNotEmpty ? synced : plain;
+    final bestDur = (best['duration'] as num?)?.round() ?? 0;
+    final bestDiff = (durationSec > 0 && bestDur > 0)
+        ? (bestDur - durationSec).abs()
+        : 0;
+    final allowBestSynced = synced.isNotEmpty &&
+        (durationSec <= 0 || (bestDur > 0 && bestDiff <= 4));
+    if (allowBestSynced) return synced;
+    return plain.isNotEmpty ? plain : null;
   }
 
   Future<String?> _fetchFromYouTubeMusic(String videoId) async {

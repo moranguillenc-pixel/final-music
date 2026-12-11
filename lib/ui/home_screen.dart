@@ -66,16 +66,19 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
                 const SizedBox(width: 9),
-                Text(
-                  'THE FINAL MUSIC',
-                  style: t.monoFont(TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: t.textPrimary,
-                    letterSpacing: 1.2,
-                  )),
+                Expanded(
+                  child: Text(
+                    'THE FINAL MUSIC',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.monoFont(TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: t.textPrimary,
+                      letterSpacing: 1.2,
+                    )),
+                  ),
                 ),
-                const Spacer(),
                 if (isDesktop)
                   IconButton(
                     tooltip: _showDesktopQueue ? 'Ocultar cola' : 'Mostrar cola',
@@ -91,7 +94,10 @@ class _HomeScreenState extends State<HomeScreen> {
                   onPressed: () => openWrappedScreen(context, widget.audio.db),
                   icon: Icon(Icons.auto_awesome_rounded, color: t.secondary, size: 20),
                 ),
-                _buildThemeSelector(t),
+                Flexible(
+                  fit: FlexFit.loose,
+                  child: _buildThemeSelector(t),
+                ),
               ],
             ),
           ),
@@ -205,13 +211,17 @@ class _HomeScreenState extends State<HomeScreen> {
               decoration: BoxDecoration(color: t.primary, shape: BoxShape.circle),
             ),
             const SizedBox(width: 7),
-            Text(
-              t.name,
-              style: t.bodyFont(TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: t.textPrimary,
-              )),
+            Flexible(
+              child: Text(
+                t.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: t.bodyFont(TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: t.textPrimary,
+                )),
+              ),
             ),
             const SizedBox(width: 4),
             Icon(Icons.expand_more_rounded, size: 16, color: t.textMuted),

@@ -126,7 +126,11 @@ class _LyricsViewState extends State<LyricsView> {
     return ValueListenableBuilder<Duration>(
       valueListenable: audio.positionNotifier,
       builder: (context, pos, _) {
-        final activeIdx = _findActiveIndex(pos);
+        final offsetDur = Duration(milliseconds: audio.lyricsOffsetMs);
+        final shiftedMs = pos.inMilliseconds + offsetDur.inMilliseconds;
+        final effectivePos = Duration(milliseconds: shiftedMs < 0 ? 0 : shiftedMs);
+
+        final activeIdx = _findActiveIndex(effectivePos);
         final isSynced = activeIdx >= 0;
         final recentlyScrolled = DateTime.now().difference(_lastManualScroll) <
             const Duration(seconds: 4);
@@ -160,23 +164,46 @@ class _LyricsViewState extends State<LyricsView> {
         return Column(
           children: [
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              child: Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 12,
-                runSpacing: 6,
+              padding: const EdgeInsets.fromLTRB(8, 2, 8, 4),
+              child: Row(
                 children: [
-                  Text(
-                    isSynced ? 'LETRAS SINCRONIZADAS' : 'LETRAS',
-                    style: t.monoFont(TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: t.textMuted,
-                      letterSpacing: 1.1,
-                    )),
+                  Expanded(
+                    child: Text(
+                      isSynced ? 'LETRAS SINCRONIZADAS' : 'LETRAS',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: t.monoFont(TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w600,
+                        color: t.textMuted,
+                        letterSpacing: 1.0,
+                      )),
+                    ),
                   ),
+                  const SizedBox(width: 8),
+                  Tooltip(
+                    message: 'Rebuscar letra (limpiar caché)',
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: audio.isLoadingLyrics
+                          ? null
+                          : audio.reloadCurrentLyrics,
+                      child: Padding(
+                        padding: const EdgeInsets.all(5),
+                        child: Icon(
+                          Icons.refresh_rounded,
+                          size: 16,
+                          color: t.textMuted,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
                   FilterChip(
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 0),
+                    labelPadding: const EdgeInsets.symmetric(horizontal: 4),
                     selected: audio.showSpanishTranslation,
                     onSelected: (_) => audio.toggleSpanishTranslation(),
                     selectedColor: t.primary.withValues(alpha: 0.2),
@@ -189,10 +216,10 @@ class _LyricsViewState extends State<LyricsView> {
                       children: [
                         if (audio.isTranslatingLyrics)
                           Padding(
-                            padding: const EdgeInsets.only(right: 6),
+                            padding: const EdgeInsets.only(right: 5),
                             child: SizedBox(
-                              width: 12,
-                              height: 12,
+                              width: 11,
+                              height: 11,
                               child: CircularProgressIndicator(
                                 strokeWidth: 2,
                                 color: t.primary,
@@ -202,16 +229,16 @@ class _LyricsViewState extends State<LyricsView> {
                         else
                           Icon(
                             Icons.translate_rounded,
-                            size: 14,
+                            size: 13,
                             color: audio.showSpanishTranslation
                                 ? t.primary
                                 : t.textMuted,
                           ),
-                        const SizedBox(width: 6),
+                        const SizedBox(width: 5),
                         Text(
                           'Traducir al Español',
                           style: t.bodyFont(TextStyle(
-                            fontSize: 11.5,
+                            fontSize: 11,
                             color: audio.showSpanishTranslation
                                 ? t.primary
                                 : t.textPrimary,
@@ -223,6 +250,67 @@ class _LyricsViewState extends State<LyricsView> {
                 ],
               ),
             ),
+            if (isSynced)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    Text(
+                      'SYNC',
+                      style: t.monoFont(TextStyle(
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.w600,
+                        color: t.textMuted.withValues(alpha: 0.8),
+                        letterSpacing: 0.9,
+                      )),
+                    ),
+                    const SizedBox(width: 6),
+                    _offsetChip(
+                      t: t,
+                      label: '-0.5s',
+                      onTap: () => audio.adjustLyricsOffset(-500),
+                    ),
+                    const SizedBox(width: 4),
+                    GestureDetector(
+                      onTap: audio.lyricsOffsetMs != 0
+                          ? audio.resetLyricsOffset
+                          : null,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 7, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: audio.lyricsOffsetMs != 0
+                              ? t.primary.withValues(alpha: 0.16)
+                              : t.surface.withValues(alpha: 0.65),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: audio.lyricsOffsetMs != 0
+                                ? t.primary.withValues(alpha: 0.6)
+                                : t.border.withValues(alpha: 0.6),
+                          ),
+                        ),
+                        child: Text(
+                          '${audio.lyricsOffsetMs >= 0 ? '+' : ''}${(audio.lyricsOffsetMs / 1000.0).toStringAsFixed(1)}s',
+                          style: t.monoFont(TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                            color: audio.lyricsOffsetMs != 0
+                                ? t.primary
+                                : t.textMuted,
+                          )),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    _offsetChip(
+                      t: t,
+                      label: '+0.5s',
+                      onTap: () => audio.adjustLyricsOffset(500),
+                    ),
+                  ],
+                ),
+              ),
             Expanded(
               child: audio.isLoadingLyrics
                   ? Center(child: CircularProgressIndicator(color: t.primary))
@@ -235,22 +323,33 @@ class _LyricsViewState extends State<LyricsView> {
                             ),
                           ),
                         )
-                      : NotificationListener<UserScrollNotification>(
-                          onNotification: (n) {
-                            if (n.direction != ScrollDirection.idle) {
-                              _lastManualScroll = DateTime.now();
-                              _lastPlainScrollTarget = null;
-                              _plainStateChanged = true;
-                            }
-                            return false;
-                          },
-                          child: SingleChildScrollView(
-                            controller: _scrollCtrl,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 20,
-                              vertical: 20,
-                            ),
-                            child: Column(
+                      : ShaderMask(
+                          shaderCallback: (Rect bounds) =>
+                              const LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            stops: [0.0, 0.08, 0.88, 1.0],
+                            colors: [
+                              Colors.transparent,
+                              Colors.white,
+                              Colors.white,
+                              Colors.transparent,
+                            ],
+                          ).createShader(bounds),
+                          blendMode: BlendMode.dstIn,
+                          child: NotificationListener<UserScrollNotification>(
+                            onNotification: (n) {
+                              if (n.direction != ScrollDirection.idle) {
+                                _lastManualScroll = DateTime.now();
+                                _lastPlainScrollTarget = null;
+                                _plainStateChanged = true;
+                              }
+                              return false;
+                            },
+                            child: SingleChildScrollView(
+                              controller: _scrollCtrl,
+                              padding: const EdgeInsets.fromLTRB(16, 18, 16, 56),
+                              child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: List.generate(audio.lyrics.length, (i) {
                                 final line = audio.lyrics[i];
@@ -258,15 +357,21 @@ class _LyricsViewState extends State<LyricsView> {
 
                                 return GestureDetector(
                                   key: _lineKeys[i],
-                                  onTap: isSynced
-                                      ? () {
-                                          _lastManualScroll =
-                                              DateTime.fromMillisecondsSinceEpoch(0);
-                                          _lastActive = i;
-                                          audio.seek(line.timestamp);
-                                          _scrollToLine(i);
-                                        }
-                                      : null,
+                                    onTap: isSynced
+                                        ? () {
+                                            _lastManualScroll =
+                                                DateTime.fromMillisecondsSinceEpoch(0);
+                                            _lastActive = i;
+                                            final targetMs =
+                                                line.timestamp.inMilliseconds -
+                                                    audio.lyricsOffsetMs;
+                                            audio.seek(Duration(
+                                              milliseconds:
+                                                  targetMs < 0 ? 0 : targetMs,
+                                            ));
+                                            _scrollToLine(i);
+                                          }
+                                        : null,
                                   child: AnimatedContainer(
                                     duration: const Duration(milliseconds: 220),
                                     padding: const EdgeInsets.symmetric(
@@ -321,10 +426,38 @@ class _LyricsViewState extends State<LyricsView> {
                             ),
                           ),
                         ),
+                      ),
             ),
           ],
         );
       },
+    );
+  }
+
+  Widget _offsetChip({
+    required AppThemeTokens t,
+    required String label,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(
+          color: t.surface.withValues(alpha: 0.8),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: t.border.withValues(alpha: 0.8)),
+        ),
+        child: Text(
+          label,
+          style: t.monoFont(TextStyle(
+            fontSize: 10.5,
+            fontWeight: FontWeight.w600,
+            color: t.textPrimary,
+          )),
+        ),
+      ),
     );
   }
 }

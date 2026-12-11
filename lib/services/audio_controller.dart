@@ -78,6 +78,7 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
   bool isLoadingLyrics = false;
   bool showSpanishTranslation = false;
   bool isTranslatingLyrics = false;
+  int lyricsOffsetMs = 0;
 
   // Offline download progress
   final Set<String> downloadingIds = {};
@@ -1393,18 +1394,29 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
     );
   }
 
-  Future<void> _loadLyricsFor(TrackItem track) async {
+  Future<void> _loadLyricsFor(
+    TrackItem track, {
+    bool forceRefresh = false,
+  }) async {
     isLoadingLyrics = true;
+    lyricsOffsetMs = 0;
     notifyListeners();
     try {
       final durSec = duration.inSeconds > 0 ? duration.inSeconds : track.durationSeconds;
-      final loaded = await lyricsService.fetchLyrics(
-        track,
-        actualDurationSec: durSec,
-      );
+      final results = await Future.wait([
+        lyricsService.fetchLyrics(
+          track,
+          actualDurationSec: durSec,
+          forceRefresh: forceRefresh,
+        ),
+        db.getLyricsOffsetMs(track.videoId),
+      ]);
+      final loaded = results[0] as List<LyricLine>;
+      final savedOffset = results[1] as int;
       if (currentTrack?.videoId != track.videoId) return;
       // Show original lyrics IMMEDIATELY without waiting for translation
       lyrics = loaded;
+      lyricsOffsetMs = savedOffset;
       isLoadingLyrics = false;
       notifyListeners();
 
@@ -1424,6 +1436,28 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
         notifyListeners();
       }
     }
+  }
+
+  Future<void> reloadCurrentLyrics() async {
+    final track = currentTrack;
+    if (track == null) return;
+    await _loadLyricsFor(track, forceRefresh: true);
+  }
+
+  Future<void> adjustLyricsOffset(int deltaMs) async {
+    final track = currentTrack;
+    if (track == null) return;
+    lyricsOffsetMs = (lyricsOffsetMs + deltaMs).clamp(-15000, 15000);
+    notifyListeners();
+    await db.saveLyricsOffsetMs(track.videoId, lyricsOffsetMs);
+  }
+
+  Future<void> resetLyricsOffset() async {
+    final track = currentTrack;
+    if (track == null || lyricsOffsetMs == 0) return;
+    lyricsOffsetMs = 0;
+    notifyListeners();
+    await db.saveLyricsOffsetMs(track.videoId, 0);
   }
 
   Future<void> toggleSpanishTranslation() async {
