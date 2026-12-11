@@ -84,7 +84,7 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
   final Set<String> downloadingIds = {};
 
   static const int _maxAutoReconnects = 2;
-  static const Duration _bufferingWatchdogTimeout = Duration(seconds: 8);
+  static const Duration _bufferingWatchdogTimeout = Duration(seconds: 14);
 
   // Wrapped listening tracker + Cloud Handoff
   Timer? _listenTimer;
@@ -98,6 +98,8 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
   bool _hasOpenedCurrent = false;
   String? _retriedVideoId;
   Duration _lastKnownPos = Duration.zero;
+  Duration _watchdogStartPos = Duration.zero;
+  bool _isLoadingNewTrack = false;
   bool _isRecoveringEof = false;
   bool _isAutoReconnecting = false;
   int _autoReconnectCount = 0;
@@ -464,7 +466,7 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
     }));
     _subs.add(engine.bufferingStream.listen((v) {
       if (v) {
-        if (_expectingPlayback) {
+        if (_expectingPlayback && engine.isStrictlyBuffering) {
           _armBufferingWatchdog();
         }
       } else {
@@ -481,7 +483,14 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
       notifyListeners();
     }));
     _subs.add(engine.positionStream.listen((v) {
-      if (v > Duration.zero) _lastKnownPos = v;
+      if (_isLoadingNewTrack) return;
+      if (v > Duration.zero) {
+        if (_bufferingWatchdog?.isActive == true &&
+            v > _watchdogStartPos + const Duration(milliseconds: 500)) {
+          _cancelBufferingWatchdog();
+        }
+        _lastKnownPos = v;
+      }
       if (_appInForeground) {
         positionNotifier.value = v;
       }
@@ -563,17 +572,21 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
 
   void _armBufferingWatchdog() {
     if (!_expectingPlayback) return;
+    if (!engine.isStrictlyBuffering) return;
     if (_bufferingWatchdog?.isActive == true) return;
     final track = currentTrack;
     if (track == null) return;
     final capturedReqId = _playRequestId;
+    final startPos = _lastKnownPos;
+    _watchdogStartPos = startPos;
     _bufferingWatchdog = Timer(_bufferingWatchdogTimeout, () {
       if (capturedReqId != _playRequestId) return;
-      if (!_expectingPlayback || !isBuffering) return;
+      if (!_expectingPlayback || !engine.isStrictlyBuffering) return;
+      if (_lastKnownPos > startPos + const Duration(milliseconds: 500)) return;
       final t = currentTrack;
       if (t == null || t.videoId != track.videoId) return;
       debugPrint(
-        '[CARLITOS_AUDIO] buffering watchdog triggered (>8s) for ${t.videoId}',
+        '[CARLITOS_AUDIO] buffering watchdog triggered (>14s stalled at ${startPos.inSeconds}s) for ${t.videoId}',
       );
       unawaited(_reconnectTrack(t, reason: 'buffering_timeout'));
     });
@@ -606,7 +619,7 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
       final stream = await yt.getAudioStream(
         track.videoId,
         forceRefresh: true,
-        preferAacOrHls: false,
+        preferAacOrHls: _autoReconnectCount >= 2,
         useAltClient: true,
       );
       if (reqId != _playRequestId) return;
@@ -690,7 +703,7 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
       final stream = await yt.getAudioStream(
         track.videoId,
         forceRefresh: true,
-        preferAacOrHls: false,
+        preferAacOrHls: _autoReconnectCount >= 2,
         useAltClient: true,
       );
       if (reqId != _playRequestId) return;
@@ -720,6 +733,7 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
       }
     } catch (e) {
       if (reqId != _playRequestId) return;
+      _isLoadingNewTrack = false;
       if (_autoReconnectCount < _maxAutoReconnects) {
         _isAutoReconnecting = false;
         await _reconnectTrack(track, reason: '$e');
@@ -1141,14 +1155,15 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
     _autoReconnectCount = 0;
     _isAutoReconnecting = false;
     _expectingPlayback = true;
+    _isLoadingNewTrack = true;
     _lastKnownPos = Duration.zero;
-    if (_appInForeground) {
-      positionNotifier.value = Duration.zero;
-    }
+    positionNotifier.value = Duration.zero;
     final reqId = ++_playRequestId;
     unawaited(_flushListeningSession());
+    unawaited(engine.pause());
     currentIndex = index;
     final track = queue[index];
+    duration = Duration(seconds: track.durationSeconds);
     isBuffering = true;
     lastError = null;
     _retriedVideoId = null;
@@ -1161,7 +1176,6 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
       track: track,
     );
     notifyListeners();
-    _armBufferingWatchdog();
 
     try {
       String sourceUri;
@@ -1204,6 +1218,7 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
       if (reqId != _playRequestId) return;
       // Apply volume & enhancer BEFORE opening the new track so previous volume never bleeds in
       await _applyAudioFilters();
+      _isLoadingNewTrack = false;
       await engine.open(sourceUri, headers: headers, isLocal: isLocal, play: true);
       if (reqId != _playRequestId) return;
       _hasOpenedCurrent = true;
@@ -1234,6 +1249,7 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
       unawaited(_loadLyricsFor(activeTrack));
     } catch (e) {
       if (reqId != _playRequestId) return;
+      _isLoadingNewTrack = false;
       debugPrint('Playback error for ${track.title}: $e');
       if (_autoReconnectCount < _maxAutoReconnects && !_isAutoReconnecting) {
         _retriedVideoId = track.videoId;

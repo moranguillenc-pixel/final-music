@@ -202,8 +202,19 @@ class YoutubeService {
     if (cached != null && cached.isFresh && !preferAacOrHls && !useAltClient) return cached;
 
     final clients = useAltClient
-        ? const ['ANDROID_VR', 'IOS', 'VISIONOS']
-        : const ['VISIONOS', 'ANDROID_VR', 'IOS'];
+        ? const [
+            'TVHTML5_SIMPLY_EMBEDDED_PLAYER',
+            'ANDROID',
+            'ANDROID_VR',
+            'IOS',
+          ]
+        : const [
+            'VISIONOS',
+            'ANDROID_VR',
+            'IOS',
+            'TVHTML5_SIMPLY_EMBEDDED_PLAYER',
+            'ANDROID',
+          ];
 
     Object? lastErr;
     _CachedStream? bestFallback;
@@ -267,6 +278,32 @@ class YoutubeService {
           'hl': 'en',
           'visitorData': vdata,
         };
+      case 'TVHTML5_SIMPLY_EMBEDDED_PLAYER':
+        clientUa =
+            'Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version';
+        clientNameId = '85';
+        clientVer = '2.0';
+        clientCtx = {
+          'clientName': 'TVHTML5_SIMPLY_EMBEDDED_PLAYER',
+          'clientVersion': clientVer,
+          'hl': 'en',
+          'visitorData': vdata,
+        };
+      case 'ANDROID':
+        clientUa =
+            'com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip';
+        clientNameId = '3';
+        clientVer = '20.10.38';
+        clientCtx = {
+          'clientName': 'ANDROID',
+          'clientVersion': clientVer,
+          'androidSdkVersion': 34,
+          'userAgent': clientUa,
+          'osName': 'Android',
+          'osVersion': '14',
+          'hl': 'en',
+          'visitorData': vdata,
+        };
       case 'IOS':
         clientUa = iosUa;
         clientNameId = '5';
@@ -299,9 +336,14 @@ class YoutubeService {
         };
     }
 
+    final contextMap = <String, dynamic>{'client': clientCtx};
+    if (clientProfile == 'TVHTML5_SIMPLY_EMBEDDED_PLAYER') {
+      contextMap['thirdParty'] = const {'embedUrl': 'https://www.youtube.com/'};
+    }
+
     final body = jsonEncode({
       'videoId': videoId,
-      'context': {'client': clientCtx},
+      'context': contextMap,
       'contentCheckOk': true,
       'racyCheckOk': true,
     });

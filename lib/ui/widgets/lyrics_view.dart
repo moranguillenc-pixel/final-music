@@ -20,8 +20,6 @@ class _LyricsViewState extends State<LyricsView> {
   String? _lastTrackId;
   bool _lastShowTranslation = false;
   DateTime _lastManualScroll = DateTime.fromMillisecondsSinceEpoch(0);
-  double? _lastPlainScrollTarget;
-  bool _plainStateChanged = false;
   bool _plainPostFrameScheduled = false;
   double _pendingPlainProgress = 0.0;
 
@@ -36,20 +34,16 @@ class _LyricsViewState extends State<LyricsView> {
       _lastTrackId = trackId;
       _lastActive = -1;
       _lastManualScroll = DateTime.fromMillisecondsSinceEpoch(0);
-      _lastPlainScrollTarget = null;
-      _plainStateChanged = true;
       _lineKeys = List.generate(count, (_) => GlobalKey());
     }
     if (_lastShowTranslation != showTranslation) {
       _lastShowTranslation = showTranslation;
       _lastActive = -1;
-      _lastPlainScrollTarget = null;
-      _plainStateChanged = true;
     }
   }
 
   void _schedulePlainAutoScroll(double progress) {
-    _pendingPlainProgress = progress;
+    _pendingPlainProgress = progress.clamp(0.0, 1.0);
     if (_plainPostFrameScheduled) return;
     _plainPostFrameScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -64,21 +58,22 @@ class _LyricsViewState extends State<LyricsView> {
 
       final targetOffset =
           (_pendingPlainProgress * maxExtent).clamp(0.0, maxExtent);
-      final diffFromCurrent = (targetOffset - _scrollCtrl.offset).abs();
-      final diffFromLastTarget = _lastPlainScrollTarget == null
-          ? double.infinity
-          : (targetOffset - _lastPlainScrollTarget!).abs();
-      final stateChanged = _plainStateChanged;
-      _plainStateChanged = false;
+      final diff = (targetOffset - _scrollCtrl.offset).abs();
 
-      if ((diffFromCurrent >= 6.0 && diffFromLastTarget >= 6.0) ||
-          (stateChanged && diffFromCurrent >= 1.0)) {
-        _lastPlainScrollTarget = targetOffset;
-        _scrollCtrl.animateTo(
-          targetOffset,
-          duration: const Duration(milliseconds: 350),
-          curve: Curves.easeOutCubic,
-        );
+      if (diff >= 1.5) {
+        if (diff > 60.0) {
+          _scrollCtrl.animateTo(
+            targetOffset,
+            duration: const Duration(milliseconds: 320),
+            curve: Curves.easeOutCubic,
+          );
+        } else {
+          _scrollCtrl.animateTo(
+            targetOffset,
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.linear,
+          );
+        }
       }
     });
   }
@@ -136,26 +131,19 @@ class _LyricsViewState extends State<LyricsView> {
             const Duration(seconds: 4);
 
         if (isSynced) {
-          _lastPlainScrollTarget = null;
-          _plainStateChanged = false;
           if (!recentlyScrolled && activeIdx != _lastActive) {
             _lastActive = activeIdx;
             _scrollToLine(activeIdx);
           }
         } else if (audio.lyrics.isNotEmpty && !audio.isLoadingLyrics) {
-          if (recentlyScrolled) {
-            _lastPlainScrollTarget = null;
-            _plainStateChanged = true;
-          } else {
+          if (!recentlyScrolled) {
             final totalDuration = audio.duration > Duration.zero
                 ? audio.duration
                 : Duration(seconds: audio.currentTrack?.durationSeconds ?? 0);
             if (totalDuration > Duration.zero) {
-              final rawFraction =
+              final progress =
                   (pos.inMilliseconds / totalDuration.inMilliseconds)
                       .clamp(0.0, 1.0);
-              // Keep a small 5% top/bottom ease so intro/outro don't overshoot
-              final progress = ((rawFraction - 0.05) / 0.90).clamp(0.0, 1.0);
               _schedulePlainAutoScroll(progress);
             }
           }
@@ -341,8 +329,6 @@ class _LyricsViewState extends State<LyricsView> {
                             onNotification: (n) {
                               if (n.direction != ScrollDirection.idle) {
                                 _lastManualScroll = DateTime.now();
-                                _lastPlainScrollTarget = null;
-                                _plainStateChanged = true;
                               }
                               return false;
                             },

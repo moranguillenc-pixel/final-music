@@ -5,8 +5,6 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart' as ja;
 import 'package:media_kit/media_kit.dart' as mk;
-import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 
 import 'settings_controller.dart';
 
@@ -17,6 +15,7 @@ abstract class AudioEngine {
   Stream<Duration> get durationStream;
   Stream<bool> get completedStream;
   Stream<String> get errorStream;
+  bool get isStrictlyBuffering;
 
   Future<void> configure();
   Future<void> open(
@@ -71,11 +70,11 @@ class AndroidJustAudioEngine implements AudioEngine {
       ),
       audioLoadConfiguration: const ja.AudioLoadConfiguration(
         androidLoadControl: ja.AndroidLoadControl(
-          minBufferDuration: Duration(minutes: 5),
-          maxBufferDuration: Duration(minutes: 5),
+          minBufferDuration: Duration(seconds: 30),
+          maxBufferDuration: Duration(seconds: 90),
           bufferForPlaybackDuration: Duration(milliseconds: 1500),
           bufferForPlaybackAfterRebufferDuration: Duration(seconds: 3),
-          targetBufferBytes: 12 * 1024 * 1024,
+          targetBufferBytes: 4 * 1024 * 1024,
           prioritizeTimeOverSizeThresholds: false,
         ),
       ),
@@ -126,37 +125,11 @@ class AndroidJustAudioEngine implements AudioEngine {
   Stream<String> get errorStream => _errorCtrl.stream;
 
   @override
-  Future<void> configure() async {
-    await _pruneJustAudioCache();
-  }
+  bool get isStrictlyBuffering =>
+      _player.processingState == ja.ProcessingState.buffering;
 
-  Future<void> _pruneJustAudioCache() async {
-    try {
-      final tmp = await getTemporaryDirectory();
-      final remoteDir = Directory(p.join(tmp.path, 'just_audio_cache', 'remote'));
-      if (!await remoteDir.exists()) return;
-      final entities = await remoteDir.list().toList();
-      final files = entities.whereType<File>().toList();
-      if (files.length <= 20) return;
-
-      final withTimes = <({File file, DateTime modified})>[];
-      for (final f in files) {
-        try {
-          withTimes.add((file: f, modified: await f.lastModified()));
-        } catch (_) {}
-      }
-      if (withTimes.length <= 20) return;
-      withTimes.sort((a, b) => a.modified.compareTo(b.modified));
-      final deleteCount = withTimes.length - 20;
-      for (var i = 0; i < deleteCount; i++) {
-        try {
-          await withTimes[i].file.delete();
-        } catch (_) {}
-      }
-    } catch (e) {
-      debugPrint('[CARLITOS_AUDIO] _pruneJustAudioCache error: $e');
-    }
-  }
+  @override
+  Future<void> configure() async {}
 
   @override
   Future<void> open(
@@ -168,14 +141,10 @@ class AndroidJustAudioEngine implements AudioEngine {
     final ja.AudioSource source;
     if (isLocal) {
       source = ja.AudioSource.file(uriOrPath);
-    } else if (uriOrPath.contains('.m3u8')) {
-      source = ja.AudioSource.uri(Uri.parse(uriOrPath), headers: headers);
     } else {
-      // ignore: experimental_member_use
-      source = ja.LockCachingAudioSource(
-        Uri.parse(uriOrPath),
-        headers: headers,
-      );
+      // Direct AudioSource.uri avoids LockCachingAudioSource's local HTTP proxy
+      // which can trigger (0) Source error / 403 on signed googlevideo.com URLs.
+      source = ja.AudioSource.uri(Uri.parse(uriOrPath), headers: headers);
     }
     try {
       await _player.setAudioSource(source);
@@ -340,6 +309,9 @@ class DesktopMediaKitEngine implements AudioEngine {
 
   @override
   Stream<String> get errorStream => _player.stream.error;
+
+  @override
+  bool get isStrictlyBuffering => _player.state.buffering;
 
   @override
   Future<void> configure() async {
