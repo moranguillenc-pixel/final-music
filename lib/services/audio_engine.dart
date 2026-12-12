@@ -141,10 +141,16 @@ class AndroidJustAudioEngine implements AudioEngine {
     final ja.AudioSource source;
     if (isLocal) {
       source = ja.AudioSource.file(uriOrPath);
+      debugPrint('[CARLITOS_AUDIO] open local=$uriOrPath');
     } else {
+      final parsedUri = Uri.parse(uriOrPath);
+      debugPrint(
+        '[CARLITOS_AUDIO] open uri host=${parsedUri.host} '
+        'ua=${headers?['User-Agent'] ?? 'none'}',
+      );
       // Direct AudioSource.uri avoids LockCachingAudioSource's local HTTP proxy
       // which can trigger (0) Source error / 403 on signed googlevideo.com URLs.
-      source = ja.AudioSource.uri(Uri.parse(uriOrPath), headers: headers);
+      source = ja.AudioSource.uri(parsedUri, headers: headers);
     }
     try {
       await _player.setAudioSource(source);

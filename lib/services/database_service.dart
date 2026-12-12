@@ -23,7 +23,7 @@ class DatabaseService {
     final dbPath = p.join(dir.path, 'carlitos_music.db');
     _db = await openDatabase(
       dbPath,
-      version: 8,
+      version: 9,
       onCreate: (database, version) async {
         await database.execute('''
           CREATE TABLE tracks (
@@ -118,6 +118,22 @@ class DatabaseService {
         if (oldVersion < 8) {
           // Purge stale lyrics cached before strict artist + <=4s duration gates.
           await database.delete('lyrics_cache');
+        }
+        if (oldVersion < 9) {
+          try {
+            await database.execute(
+              'ALTER TABLE listening_history ADD COLUMN synced INTEGER NOT NULL DEFAULT 0',
+            );
+          } catch (e) {
+            debugPrint('[CARLITOS_DB] listening_history.synced migration note: $e');
+          }
+          try {
+            await database.execute(
+              'CREATE UNIQUE INDEX IF NOT EXISTS idx_history_unique ON listening_history (video_id, played_at)',
+            );
+          } catch (e) {
+            debugPrint('[CARLITOS_DB] idx_history_unique migration note: $e');
+          }
         }
       },
       onOpen: (database) async {
@@ -484,11 +500,15 @@ class DatabaseService {
         artist TEXT NOT NULL,
         thumbnail_url TEXT NOT NULL,
         seconds_listened INTEGER NOT NULL DEFAULT 0,
-        played_at INTEGER NOT NULL
+        played_at INTEGER NOT NULL,
+        synced INTEGER NOT NULL DEFAULT 0
       )
     ''');
     await database.execute(
       'CREATE INDEX IF NOT EXISTS idx_history_played ON listening_history (played_at DESC)',
+    );
+    await database.execute(
+      'CREATE UNIQUE INDEX IF NOT EXISTS idx_history_unique ON listening_history (video_id, played_at)',
     );
   }
 
@@ -505,7 +525,160 @@ class DatabaseService {
       'thumbnail_url': track.thumbnailUrl,
       'seconds_listened': secondsListened,
       'played_at': DateTime.now().millisecondsSinceEpoch,
+      'synced': 0,
     });
+  }
+
+  Future<List<Map<String, dynamic>>> getUnsyncedHistory({int limit = 200}) async {
+    final database = await db;
+    return database.query(
+      'listening_history',
+      where: 'synced = 0',
+      orderBy: 'played_at ASC',
+      limit: limit,
+    );
+  }
+
+  Future<void> markHistorySynced(List<int> ids) async {
+    if (ids.isEmpty) return;
+    final database = await db;
+    await database.transaction((txn) async {
+      final batch = txn.batch();
+      for (final id in ids) {
+        batch.update(
+          'listening_history',
+          {'synced': 1},
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+      }
+      await batch.commit(noResult: true);
+    });
+  }
+
+  Future<int> getLatestSyncedPlayedAt() async {
+    final database = await db;
+    final rows = await database.rawQuery(
+      'SELECT MAX(played_at) AS max_ts FROM listening_history WHERE synced = 1',
+    );
+    if (rows.isEmpty) return 0;
+    return (rows.first['max_ts'] as num?)?.toInt() ?? 0;
+  }
+
+  Future<int> mergeRemoteHistory(List<Map<String, dynamic>> remoteRows) async {
+    if (remoteRows.isEmpty) return 0;
+    final database = await db;
+    var inserted = 0;
+    await database.transaction((txn) async {
+      for (final r in remoteRows) {
+        final id = await txn.insert(
+          'listening_history',
+          {
+            'video_id': r['video_id'],
+            'title': r['title'],
+            'artist': r['artist'],
+            'thumbnail_url': r['thumbnail_url'],
+            'seconds_listened': r['seconds_listened'],
+            'played_at': r['played_at'],
+            'synced': 1,
+          },
+          conflictAlgorithm: ConflictAlgorithm.ignore,
+        );
+        if (id > 0) inserted++;
+      }
+    });
+    return inserted;
+  }
+
+  Future<String> _resolveDbPath() async {
+    final dir = await getApplicationSupportDirectory();
+    return p.join(dir.path, 'carlitos_music.db');
+  }
+
+  Future<List<String>> _backupCandidatePaths() async {
+    const fileName = 'the_final_music_backup.db';
+    if (Platform.isAndroid) {
+      final candidates = <String>['/storage/emulated/0/Download/$fileName'];
+      final ext = await getExternalStorageDirectory();
+      if (ext != null) {
+        candidates.add(p.join(ext.path, 'Download', fileName));
+      }
+      return candidates;
+    }
+    final dl = await getDownloadsDirectory();
+    final home = Platform.environment['HOME'];
+    return [
+      if (dl != null) p.join(dl.path, fileName),
+      if (home != null) p.join(home, 'Descargas', fileName),
+      if (home != null) p.join(home, 'Downloads', fileName),
+    ];
+  }
+
+  /// Exports a consistent copy of `carlitos_music.db` to Download/.
+  Future<String> exportDatabaseBackup() async {
+    final database = await db;
+    try {
+      await database.rawQuery('PRAGMA wal_checkpoint(FULL)');
+    } catch (_) {}
+    final srcPath = await _resolveDbPath();
+    final srcFile = File(srcPath);
+    if (!await srcFile.exists()) {
+      throw Exception('Base de datos local no encontrada');
+    }
+
+    Object? lastErr;
+    for (final destPath in await _backupCandidatePaths()) {
+      try {
+        final destFile = File(destPath);
+        await destFile.parent.create(recursive: true);
+        await srcFile.copy(destPath);
+        return destPath;
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    throw Exception('No se pudo exportar copia: $lastErr');
+  }
+
+  /// Imports `the_final_music_backup.db` from Download/ after verifying SQLite header.
+  Future<String> importDatabaseBackup() async {
+    File? backupFile;
+    for (final candidate in await _backupCandidatePaths()) {
+      final f = File(candidate);
+      if (await f.exists()) {
+        backupFile = f;
+        break;
+      }
+    }
+    if (backupFile == null) {
+      throw Exception('No se encontró the_final_music_backup.db en Download/');
+    }
+
+    final header = await backupFile.openRead(0, 16).fold<List<int>>(
+      <int>[],
+      (acc, chunk) => acc..addAll(chunk),
+    );
+    final magic = String.fromCharCodes(header.take(15));
+    if (magic != 'SQLite format 3') {
+      throw Exception('El archivo no es una base de datos SQLite válida');
+    }
+
+    if (_db != null) {
+      await _db!.close();
+      _db = null;
+    }
+    final destPath = await _resolveDbPath();
+    await backupFile.copy(destPath);
+    // Clean stale WAL/SHM sidecars if present
+    for (final suffix in const ['-wal', '-shm']) {
+      final sidecar = File('$destPath$suffix');
+      if (await sidecar.exists()) {
+        await sidecar.delete();
+      }
+    }
+    // Re-open immediately to validate schema & run any pending migrations
+    await db;
+    return backupFile.path;
   }
 
   Future<List<WrappedSongStat>> getRecentTracks({int limit = 8}) async {

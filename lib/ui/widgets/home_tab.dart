@@ -828,7 +828,9 @@ class _HomeTabState extends State<HomeTab> {
                                           playlistId: DatabaseService.defaultPlaylistId,
                                         );
                                         final msg = res.added
-                                            ? 'Agregada "${tr.title}" a "Yo"'
+                                            ? (res.error != null
+                                                ? '${res.error}: "${tr.title}"'
+                                                : 'Agregada "${tr.title}" a "Yo"')
                                             : res.alreadyExists
                                                 ? 'Ya está en "Yo"'
                                                 : 'Error: ${res.error ?? 'desconocido'}';

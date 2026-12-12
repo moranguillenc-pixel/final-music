@@ -433,6 +433,120 @@ class SettingsScreen extends StatelessWidget {
 
             const SizedBox(height: 22),
 
+            // Section: Respaldo local de base de datos (.db)
+            _sectionHeader(t, 'RESPALDO DE HISTORIAL Y BIBLIOTECA'),
+            const SizedBox(height: 8),
+            _card(
+              t,
+              child: Column(
+                children: [
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.upload_file_rounded, color: t.primary),
+                    title: Text(
+                      'Exportar copia de seguridad (.db)',
+                      style: t.bodyFont(TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: t.textPrimary,
+                      )),
+                    ),
+                    subtitle: Text(
+                      'Guarda historial, playlists y letras en Download/',
+                      style: t.bodyFont(TextStyle(fontSize: 12, color: t.textMuted)),
+                    ),
+                    trailing: TextButton(
+                      onPressed: () async {
+                        try {
+                          final savedPath = await audio.db.exportDatabaseBackup();
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text('Copia guardada en: $savedPath')),
+                            );
+                          }
+                        } catch (e) {
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text('Error al exportar: $e')),
+                            );
+                          }
+                        }
+                      },
+                      child: Text('Exportar', style: TextStyle(color: t.primary)),
+                    ),
+                  ),
+                  Divider(color: t.border, height: 1),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.download_for_offline_rounded, color: t.secondary),
+                    title: Text(
+                      'Importar copia (.db)',
+                      style: t.bodyFont(TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: t.textPrimary,
+                      )),
+                    ),
+                    subtitle: Text(
+                      'Restaura the_final_music_backup.db desde Download/',
+                      style: t.bodyFont(TextStyle(fontSize: 12, color: t.textMuted)),
+                    ),
+                    trailing: TextButton(
+                      onPressed: () async {
+                        final confirm = await showDialog<bool>(
+                          context: context,
+                          builder: (ctx) => AlertDialog(
+                            backgroundColor: t.surface,
+                            title: Text(
+                              'Importar copia de seguridad',
+                              style: TextStyle(color: t.textPrimary),
+                            ),
+                            content: Text(
+                              'Se reemplazará la base de datos local actual con the_final_music_backup.db de Download/. ¿Continuar?',
+                              style: TextStyle(color: t.textMuted),
+                            ),
+                            actions: [
+                              TextButton(
+                                onPressed: () => Navigator.pop(ctx, false),
+                                child: Text('Cancelar', style: TextStyle(color: t.textMuted)),
+                              ),
+                              FilledButton(
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: t.primary,
+                                  foregroundColor: t.bg,
+                                ),
+                                onPressed: () => Navigator.pop(ctx, true),
+                                child: const Text('Restaurar'),
+                              ),
+                            ],
+                          ),
+                        );
+                        if (confirm != true) return;
+                        try {
+                          final importedPath = await audio.db.importDatabaseBackup();
+                          await audio.reloadLibraryAfterRestore();
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text('Copia restaurada desde: $importedPath')),
+                            );
+                          }
+                        } catch (e) {
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text('Error al importar: $e')),
+                            );
+                          }
+                        }
+                      },
+                      child: Text('Importar', style: TextStyle(color: t.secondary)),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            const SizedBox(height: 22),
+
             // Section: Cuenta YouTube Music (OAuth)
             _sectionHeader(t, 'CUENTA YOUTUBE MUSIC (OAuth)'),
             const SizedBox(height: 8),

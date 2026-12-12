@@ -187,5 +187,86 @@ class CloudSyncService {
     }
   }
 
+  Future<bool> pushHistoryBatch(List<Map<String, dynamic>> rows) async {
+    if (rows.isEmpty) return true;
+    try {
+      final payload = rows.map((r) {
+        final vid = (r['video_id'] as String? ?? '').trim();
+        return {
+          'user_id': _rowId,
+          'video_id': vid,
+          'title': _clampString(r['title'] as String? ?? '', 160),
+          'artist': _clampString(r['artist'] as String? ?? '', 120),
+          'thumbnail_url': _sanitizeThumbnailUrl(
+            r['thumbnail_url'] as String? ?? '',
+            vid,
+          ),
+          'seconds_listened': (r['seconds_listened'] as num?)?.toInt() ?? 0,
+          'played_at': (r['played_at'] as num?)?.toInt() ?? 0,
+          'device_name': deviceName,
+        };
+      }).where((m) => _validVideoIdRegex.hasMatch(m['video_id'] as String)).toList();
+
+      if (payload.isEmpty) return true;
+
+      final uri = Uri.parse(
+        '$_baseUrl/rest/v1/listening_history?on_conflict=user_id,video_id,played_at',
+      );
+      final resp = await _http
+          .post(
+            uri,
+            headers: {
+              ..._headers,
+              'Prefer': 'resolution=ignore-duplicates',
+            },
+            body: jsonEncode(payload),
+          )
+          .timeout(const Duration(seconds: 8));
+      return resp.statusCode >= 200 && resp.statusCode < 300;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> fetchRemoteHistory({
+    int sincePlayedAt = 0,
+    int limit = 500,
+  }) async {
+    try {
+      final uri = Uri.parse(
+        '$_baseUrl/rest/v1/listening_history'
+        '?user_id=eq.$_rowId&played_at=gt.$sincePlayedAt'
+        '&order=played_at.asc&limit=$limit',
+      );
+      final resp = await _http
+          .get(uri, headers: _headers)
+          .timeout(const Duration(seconds: 8));
+      if (resp.statusCode != 200) return const [];
+      final list = jsonDecode(resp.body) as List<dynamic>;
+      final out = <Map<String, dynamic>>[];
+      for (final item in list) {
+        if (item is! Map<String, dynamic>) continue;
+        final vid = (item['video_id'] as String? ?? '').trim();
+        if (!_validVideoIdRegex.hasMatch(vid)) continue;
+        final playedAt = (item['played_at'] as num?)?.toInt() ?? 0;
+        if (playedAt <= 0) continue;
+        out.add({
+          'video_id': vid,
+          'title': _clampString(item['title'] as String? ?? '', 160),
+          'artist': _clampString(item['artist'] as String? ?? '', 120),
+          'thumbnail_url': _sanitizeThumbnailUrl(
+            item['thumbnail_url'] as String? ?? '',
+            vid,
+          ),
+          'seconds_listened': (item['seconds_listened'] as num?)?.toInt() ?? 0,
+          'played_at': playedAt,
+        });
+      }
+      return out;
+    } catch (_) {
+      return const [];
+    }
+  }
+
   void dispose() => _http.close();
 }

@@ -10,6 +10,46 @@ import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
 import '../models/track_item.dart';
 
+typedef ResolvedAudioStream = ({
+  String url,
+  String codec,
+  String author,
+  double? loudnessDb,
+  Map<String, String> headers,
+});
+
+class YoutubeStreamRejectedException implements Exception {
+  final String videoId;
+  final String client;
+  final String status;
+  final String? reason;
+
+  const YoutubeStreamRejectedException({
+    required this.videoId,
+    required this.client,
+    required this.status,
+    this.reason,
+  });
+
+  bool get isAgeOrLoginBlocked {
+    final s = status.toUpperCase();
+    final r = (reason ?? '').toLowerCase();
+    return s == 'LOGIN_REQUIRED' ||
+        s == 'AGE_CHECK_REQUIRED' ||
+        r.contains('age') ||
+        r.contains('sign in') ||
+        r.contains('inappropriate');
+  }
+
+  @override
+  String toString() {
+    final r = (reason != null && reason!.trim().isNotEmpty)
+        ? ' — ${reason!.trim()}'
+        : '';
+    return 'YouTube rechazó la pista: $status$r (cliente: $client)';
+  }
+}
+
 class _CachedStream {
   final String url;
   final String codecLabel;
@@ -66,6 +106,8 @@ class YoutubeService {
       '(KHTML, like Gecko) Version/26.0 Safari/605.1.15';
   static const String androidVrUa =
       'com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip';
+  static const String iosProducerUa =
+      'com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)';
   static const String iosUa =
       'com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)';
 
@@ -203,29 +245,37 @@ class YoutubeService {
 
     final clients = useAltClient
         ? const [
+            'IOS_PRODUCER',
             'TVHTML5_SIMPLY_EMBEDDED_PLAYER',
-            'ANDROID',
             'ANDROID_VR',
+            'VISIONOS',
             'IOS',
+            'ANDROID',
           ]
         : const [
             'VISIONOS',
             'ANDROID_VR',
-            'IOS',
+            'IOS_PRODUCER',
             'TVHTML5_SIMPLY_EMBEDDED_PLAYER',
+            'IOS',
             'ANDROID',
           ];
 
-    Object? lastErr;
+    YoutubeStreamRejectedException? lastRejection;
+    Object? lastNetworkErr;
+    Object? lastOtherErr;
     _CachedStream? bestFallback;
     for (var attempt = 0; attempt < clients.length; attempt++) {
+      final profile = clients[attempt];
       try {
         final entry = await _resolveOnce(
           videoId,
           preferAacOrHls: preferAacOrHls,
-          clientProfile: clients[attempt],
+          clientProfile: profile,
         );
-        if (preferAacOrHls || entry.isOpus) {
+        // IOS_PRODUCER serves poToken-free AAC/HLS for madeForKids tracks where
+        // VISIONOS/ANDROID_VR return UNPLAYABLE and IOS/ANDROID Opus 403.
+        if (preferAacOrHls || entry.isOpus || profile == 'IOS_PRODUCER') {
           _streamCache[videoId] = entry;
           return entry;
         }
@@ -234,8 +284,35 @@ class YoutubeService {
             (!entry.isHls && (bestFallback.isHls || entry.bitrate > bestFallback.bitrate))) {
           bestFallback = entry;
         }
+      } on YoutubeStreamRejectedException catch (e) {
+        // Prefer preserving an explicit AGE_CHECK_REQUIRED / LOGIN_REQUIRED rejection
+        // over a generic client-deprecation ERROR.
+        if (lastRejection == null ||
+            e.isAgeOrLoginBlocked ||
+            !lastRejection.isAgeOrLoginBlocked) {
+          lastRejection = e;
+        }
+        _visitorData = null;
+      } on SocketException catch (e) {
+        lastNetworkErr = e;
+        _visitorData = null;
+        if (attempt < clients.length - 1) {
+          await Future.delayed(Duration(milliseconds: 450 * (attempt + 1)));
+        }
+      } on TimeoutException catch (e) {
+        lastNetworkErr = e;
+        _visitorData = null;
+        if (attempt < clients.length - 1) {
+          await Future.delayed(Duration(milliseconds: 450 * (attempt + 1)));
+        }
+      } on http.ClientException catch (e) {
+        lastNetworkErr = e;
+        _visitorData = null;
+        if (attempt < clients.length - 1) {
+          await Future.delayed(Duration(milliseconds: 450 * (attempt + 1)));
+        }
       } catch (e) {
-        lastErr = e;
+        lastOtherErr = e;
         _visitorData = null;
         if (attempt < clients.length - 1) {
           await Future.delayed(Duration(milliseconds: 450 * (attempt + 1)));
@@ -246,7 +323,14 @@ class YoutubeService {
       _streamCache[videoId] = bestFallback;
       return bestFallback;
     }
-    throw Exception('Red inestable: $lastErr');
+    if (lastRejection != null) {
+      debugPrint('[CARLITOS_YT] all clients rejected $videoId -> $lastRejection');
+      throw lastRejection;
+    }
+    if (lastNetworkErr != null) {
+      throw Exception('Red inestable: $lastNetworkErr');
+    }
+    throw Exception('Error al resolver stream: $lastOtherErr');
   }
 
   Future<_CachedStream> _resolveOnce(
@@ -278,9 +362,23 @@ class YoutubeService {
           'hl': 'en',
           'visitorData': vdata,
         };
+      case 'IOS_PRODUCER':
+        clientUa = iosProducerUa;
+        clientNameId = '92';
+        clientVer = '0.147.945';
+        clientCtx = {
+          'clientName': 'IOS_PRODUCER',
+          'clientVersion': clientVer,
+          'deviceMake': 'Apple',
+          'deviceModel': 'iPhone16,2',
+          'userAgent': clientUa,
+          'osName': 'iPhone',
+          'osVersion': '18.3.2.22D82',
+          'hl': 'en',
+          'visitorData': vdata,
+        };
       case 'TVHTML5_SIMPLY_EMBEDDED_PLAYER':
-        clientUa =
-            'Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version';
+        clientUa = 'Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version';
         clientNameId = '85';
         clientVer = '2.0';
         clientCtx = {
@@ -369,13 +467,23 @@ class YoutubeService {
     }
 
     final data = jsonDecode(resp.body) as Map<String, dynamic>;
-    final status = (data['playabilityStatus'] as Map<String, dynamic>?)?['status'];
+    final playability = data['playabilityStatus'] as Map<String, dynamic>?;
+    final status = playability?['status'];
+    final reason = playability?['reason'];
     final author = ((data['videoDetails'] as Map<String, dynamic>?)?['author'] as String? ?? '')
         .replaceAll(' - Topic', '')
         .trim();
     final streaming = data['streamingData'] as Map<String, dynamic>?;
     if (streaming == null) {
-      throw Exception('Stream no disponible ($status)');
+      debugPrint(
+        '[CARLITOS_YT] REJECTED videoId=$videoId client=$clientProfile status=$status reason=$reason streaming=null',
+      );
+      throw YoutubeStreamRejectedException(
+        videoId: videoId,
+        client: clientProfile,
+        status: '${status ?? 'UNKNOWN'}',
+        reason: reason?.toString(),
+      );
     }
 
     final adaptive = (streaming['adaptiveFormats'] as List<dynamic>? ?? const [])
@@ -388,6 +496,15 @@ class YoutubeService {
             f['url'] is String &&
             (f['mimeType'] as String? ?? '').startsWith('audio/'))
         .toList();
+    final cipherAudioCount = adaptive
+        .where((f) =>
+            (f['signatureCipher'] is String || f['cipher'] is String) &&
+            (f['mimeType'] as String? ?? '').startsWith('audio/'))
+        .length;
+    debugPrint(
+      '[CARLITOS_YT] videoId=$videoId client=$clientProfile status=$status '
+      'directAudio=${audioFormats.length} cipherAudio=$cipherAudioCount',
+    );
 
     Map<String, dynamic>? chosen;
     if (audioFormats.isNotEmpty) {
@@ -435,7 +552,12 @@ class YoutubeService {
 
     if (chosen != null) {
       final mime = chosen['mimeType'] as String? ?? 'audio/mp4';
+      final itag = chosen['itag'];
       final bitrate = (chosen['bitrate'] as num?)?.toInt() ?? 0;
+      debugPrint(
+        '[CARLITOS_YT] chosen videoId=$videoId client=$clientProfile '
+        'itag=$itag mime=$mime ua=$clientUa',
+      );
       final kbps = ((bitrate > 0 ? bitrate : 128000) / 1000).round();
       final isOpus = mime.contains('opus') || mime.contains('webm');
       final label = '${isOpus ? "OPUS" : "AAC"} $kbps';
@@ -477,11 +599,18 @@ class YoutubeService {
       );
     }
 
-    throw Exception('Sin formato de audio para $videoId');
+    debugPrint(
+      '[CARLITOS_YT] REJECTED videoId=$videoId client=$clientProfile status=$status reason=$reason no_playable_format',
+    );
+    throw YoutubeStreamRejectedException(
+      videoId: videoId,
+      client: clientProfile,
+      status: '${status ?? 'NO_AUDIO_FORMAT'}',
+      reason: reason?.toString() ?? 'Sin formato de audio reproducible',
+    );
   }
 
-  Future<({String url, String codec, String author, double? loudnessDb, Map<String, String> headers})>
-      getAudioStream(
+  Future<ResolvedAudioStream> getAudioStream(
     String videoId, {
     bool forceRefresh = false,
     bool preferAacOrHls = false,
@@ -500,6 +629,61 @@ class YoutubeService {
       loudnessDb: entry.loudnessDb,
       headers: entry.headers,
     );
+  }
+
+  /// Searches InnerTube for an equivalent unblocked audio track when the primary
+  /// `videoId` is rejected by YouTube with `AGE_CHECK_REQUIRED` / `LOGIN_REQUIRED`.
+  Future<ResolvedAudioStream?> resolveAlternativeStreamForBlockedTrack({
+    required String blockedVideoId,
+    required String title,
+    required String artist,
+    int targetDurationSec = 0,
+  }) async {
+    final cleanTitle = title.trim();
+    final cleanArtist = artist.replaceAll(' - Topic', '').trim();
+    if (cleanTitle.isEmpty) return null;
+
+    final query = cleanArtist.isNotEmpty
+        ? '$cleanTitle $cleanArtist audio'
+        : '$cleanTitle audio';
+    debugPrint(
+      '[CARLITOS_YT] searching age-gate alternative for $blockedVideoId query="$query"',
+    );
+    try {
+      final candidates = await searchMusicTracks(query);
+      var tried = 0;
+      for (final cand in candidates) {
+        if (cand.videoId == blockedVideoId) continue;
+        if (targetDurationSec > 0 &&
+            cand.durationSeconds > 0 &&
+            (cand.durationSeconds - targetDurationSec).abs() > 45) {
+          continue;
+        }
+        tried++;
+        try {
+          final entry = await _resolveViaVisionOs(cand.videoId);
+          _streamCache[blockedVideoId] = entry;
+          debugPrint(
+            '[CARLITOS_YT] age-gate bypass OK: $blockedVideoId -> ${cand.videoId} ("${cand.title}")',
+          );
+          return (
+            url: entry.url,
+            codec: entry.codecLabel,
+            author: entry.author,
+            loudnessDb: entry.loudnessDb,
+            headers: entry.headers,
+          );
+        } catch (e) {
+          debugPrint(
+            '[CARLITOS_YT] age-gate candidate ${cand.videoId} failed: $e',
+          );
+        }
+        if (tried >= 3) break;
+      }
+    } catch (e) {
+      debugPrint('[CARLITOS_YT] age-gate alternative search error: $e');
+    }
+    return null;
   }
 
   Future<void> prefetch(String videoId) async {

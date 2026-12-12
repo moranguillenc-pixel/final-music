@@ -250,7 +250,9 @@ Future<void> showTrackOptionsSheet(
                             SnackBar(
                               content: Text(
                                 res.removed
-                                    ? 'Eliminada "${liveTrack.title}" de YouTube Music y SQLite'
+                                    ? (res.error != null
+                                        ? '${res.error}: "${liveTrack.title}"'
+                                        : 'Eliminada "${liveTrack.title}" de YouTube Music y SQLite')
                                     : 'No se pudo eliminar: ${res.error ?? 'error'}',
                               ),
                             ),
@@ -278,7 +280,9 @@ Future<void> showTrackOptionsSheet(
                           if (!ctx.mounted) return;
                           Navigator.pop(ctx);
                           final msg = res.added
-                              ? 'Agregada "${liveTrack.title}" a tu playlist "Yo"'
+                              ? (res.error != null
+                                  ? '${res.error}: "${liveTrack.title}"'
+                                  : 'Agregada "${liveTrack.title}" a tu playlist "Yo"')
                               : res.alreadyExists
                                   ? 'Esta canción ya está en tu playlist "Yo"'
                                   : 'No se pudo agregar: ${res.error ?? 'error'}';

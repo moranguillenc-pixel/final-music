@@ -117,7 +117,9 @@ class _SearchAddScreenState extends State<SearchAddScreen> {
     if (!mounted) return;
     setState(() => _busyItemId = null);
     final msg = res.added
-        ? 'Agregada "${item.title}" a tu playlist "Yo"'
+        ? (res.error != null
+            ? '${res.error}: "${item.title}"'
+            : 'Agregada "${item.title}" a tu playlist "Yo"')
         : res.alreadyExists
             ? 'Esta canción ya está en tu playlist "Yo"'
             : 'No se pudo agregar: ${res.error ?? 'error desconocido'}';

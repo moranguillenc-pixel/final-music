@@ -87,6 +87,7 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
   static const Duration _bufferingWatchdogTimeout = Duration(seconds: 14);
 
   // Wrapped listening tracker + Cloud Handoff
+  bool _isSyncingHistory = false;
   Timer? _listenTimer;
   Timer? _syncPollTimer;
   Timer? _bufferingWatchdog;
@@ -596,6 +597,51 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
     _expectingPlayback = false;
     _cancelBufferingWatchdog();
     await engine.pause();
+    unawaited(syncHistoryBatch());
+  }
+
+  /// Batch bidirectional sync of `listening_history` with Supabase.
+  /// Called ONLY at startup, on pause, and on manual 🔄 sync (never per track).
+  Future<void> syncHistoryBatch() async {
+    if (_isSyncingHistory) return;
+    _isSyncingHistory = true;
+    try {
+      await _flushListeningSession();
+      final unsynced = await db.getUnsyncedHistory(limit: 200);
+      if (unsynced.isNotEmpty) {
+        final ok = await cloudSync.pushHistoryBatch(unsynced);
+        if (ok) {
+          final ids = unsynced
+              .map((r) => (r['id'] as num?)?.toInt())
+              .whereType<int>()
+              .toList();
+          await db.markHistorySynced(ids);
+        }
+      }
+      final latestSynced = await db.getLatestSyncedPlayedAt();
+      final remote = await cloudSync.fetchRemoteHistory(
+        sincePlayedAt: latestSynced,
+        limit: 500,
+      );
+      final merged = await db.mergeRemoteHistory(remote);
+      if (merged > 0) {
+        await refreshHomeStats();
+      }
+    } catch (e) {
+      debugPrint('[CARLITOS_SYNC] syncHistoryBatch error: $e');
+    } finally {
+      _isSyncingHistory = false;
+    }
+  }
+
+  /// Reloads playlists, tracks, and Wrapped stats immediately after importing a `.db` backup.
+  Future<void> reloadLibraryAfterRestore() async {
+    playlists = await db.loadPlaylists();
+    allTracks = await db.loadTracks(activePlaylistId);
+    _rebuildDisplayTracks(reshuffle: false);
+    queue = List.of(displayTracks);
+    await refreshHomeStats();
+    notifyListeners();
   }
 
   Future<void> _resumePlayback() async {
@@ -812,6 +858,7 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
     await engine.configure();
     await _applyAudioFilters();
     unawaited(refreshHomeStats());
+    unawaited(syncHistoryBatch());
     unawaited(checkRemoteHandoff());
     unawaited(_pullCloudPlaylistOrder());
   }
@@ -962,6 +1009,7 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
     }
     isSyncing = true;
     notifyListeners();
+    unawaited(syncHistoryBatch());
     try {
       final fetched = await yt.fetchPlaylistTracks(targetId);
       if (fetched.tracks.isEmpty) {
@@ -1045,6 +1093,7 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
     }
     isSyncing = true;
     notifyListeners();
+    unawaited(syncHistoryBatch());
     try {
       final existingTracks = !fullSync
           ? (targetId == activePlaylistId ? allTracks : await db.loadTracks(targetId))
@@ -1194,10 +1243,26 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
         activeCodec = 'INSTANT OPUS';
         _currentLoudnessDb = track.loudnessDb;
       } else {
-        final stream = await yt.getAudioStream(
-          track.videoId,
-          preferAacOrHls: false,
-        );
+        ResolvedAudioStream stream;
+        try {
+          stream = await yt.getAudioStream(
+            track.videoId,
+            preferAacOrHls: false,
+          );
+        } on YoutubeStreamRejectedException catch (rej) {
+          if (!rej.isAgeOrLoginBlocked) rethrow;
+          debugPrint(
+            '[CARLITOS_AUDIO] $rej -> buscando alternativa sin bloqueo de edad',
+          );
+          final alt = await yt.resolveAlternativeStreamForBlockedTrack(
+            blockedVideoId: track.videoId,
+            title: track.title,
+            artist: track.displayArtist,
+            targetDurationSec: track.durationSeconds,
+          );
+          if (alt == null) rethrow;
+          stream = alt;
+        }
         if (reqId != _playRequestId) return;
         sourceUri = stream.url;
         headers = stream.headers;
@@ -1250,15 +1315,19 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
     } catch (e) {
       if (reqId != _playRequestId) return;
       _isLoadingNewTrack = false;
-      debugPrint('Playback error for ${track.title}: $e');
-      if (_autoReconnectCount < _maxAutoReconnects && !_isAutoReconnecting) {
+      debugPrint('[CARLITOS_ERR] Playback error for ${track.title}: $e');
+      if (e is! YoutubeStreamRejectedException &&
+          _autoReconnectCount < _maxAutoReconnects &&
+          !_isAutoReconnecting) {
         _retriedVideoId = track.videoId;
         unawaited(_reconnectTrack(track, reason: '$e', allowOfflineCleanup: true));
         return;
       }
       _expectingPlayback = false;
       _cancelBufferingWatchdog();
-      lastError = 'No se pudo reproducir: $e';
+      lastError = e is YoutubeStreamRejectedException
+          ? '$e'
+          : 'No se pudo reproducir: $e';
       isBuffering = false;
       notifyListeners();
     }
@@ -1555,31 +1624,8 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
     TrackItem track, {
     String playlistId = DatabaseService.defaultPlaylistId,
   }) async {
+    // 1. Local-first: remove from SQLite + memory immediately so UI never blocks.
     try {
-      var token = await ytAuth.getAccessToken(allowInteractive: true);
-      try {
-        await yt.removeVideoFromPlaylist(
-          playlistId: playlistId,
-          videoId: track.videoId,
-          accessToken: token,
-        );
-      } on YoutubeApiUnauthorizedException {
-        await ytAuth.invalidateAndClear(clearRefresh: true);
-        final reSignedIn = await ytAuth.signIn();
-        if (!reSignedIn) {
-          return (
-            removed: false,
-            error: 'Sesión expirada. Vuelve a iniciar sesión con Google.',
-          );
-        }
-        token = await ytAuth.getAccessToken(allowInteractive: false);
-        await yt.removeVideoFromPlaylist(
-          playlistId: playlistId,
-          videoId: track.videoId,
-          accessToken: token,
-        );
-      }
-
       await db.deleteTrackFromPlaylist(playlistId, track.videoId);
       if (activePlaylistId == playlistId) {
         allTracks = allTracks.where((t) => t.videoId != track.videoId).toList();
@@ -1596,11 +1642,42 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
       }
       unawaited(_saveLocalQueueIds());
       notifyListeners();
-      return (removed: true, error: null);
-    } on YoutubeAuthException catch (e) {
-      return (removed: false, error: e.message);
     } catch (e) {
-      return (removed: false, error: e.toString());
+      return (removed: false, error: 'Error local SQLite: $e');
+    }
+
+    // 2. Remote best-effort: keep local deletion even if OAuth/YouTube fails.
+    try {
+      var token = await ytAuth.getAccessToken(allowInteractive: true);
+      try {
+        await yt.removeVideoFromPlaylist(
+          playlistId: playlistId,
+          videoId: track.videoId,
+          accessToken: token,
+        );
+      } on YoutubeApiUnauthorizedException {
+        await ytAuth.invalidateAndClear(clearRefresh: true);
+        final reSignedIn = await ytAuth.signIn();
+        if (!reSignedIn) {
+          return (
+            removed: true,
+            error: 'Eliminada localmente (sesión de YouTube pendiente)',
+          );
+        }
+        token = await ytAuth.getAccessToken(allowInteractive: false);
+        await yt.removeVideoFromPlaylist(
+          playlistId: playlistId,
+          videoId: track.videoId,
+          accessToken: token,
+        );
+      }
+      return (removed: true, error: null);
+    } catch (e) {
+      debugPrint('[CARLITOS_YT] remote remove skipped (kept local): $e');
+      return (
+        removed: true,
+        error: 'Eliminada localmente (sincronización con YouTube pendiente)',
+      );
     }
   }
 
@@ -1609,42 +1686,15 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
     TrackItem track, {
     String playlistId = DatabaseService.defaultPlaylistId,
   }) async {
+    // 1. Anti-duplicados local antes de modificar SQLite o llamar a YouTube.
+    final existsInMemory = activePlaylistId == playlistId &&
+        allTracks.any((t) => t.videoId == track.videoId);
+    if (existsInMemory || await db.trackExists(playlistId, track.videoId)) {
+      return (added: false, alreadyExists: true, error: null);
+    }
+
+    // 2. Local-first: insert into SQLite + memory + queue immediately.
     try {
-      // 1. Anti-duplicados local antes de gastar cuota de YouTube Data API.
-      final existsInMemory = activePlaylistId == playlistId &&
-          allTracks.any((t) => t.videoId == track.videoId);
-      if (existsInMemory || await db.trackExists(playlistId, track.videoId)) {
-        return (added: false, alreadyExists: true, error: null);
-      }
-
-      // 2. Obtener token OAuth (interactivo si aún no hay sesión).
-      var token = await ytAuth.getAccessToken(allowInteractive: true);
-      try {
-        await yt.addVideoToPlaylist(
-          playlistId: playlistId,
-          videoId: track.videoId,
-          accessToken: token,
-        );
-      } on YoutubeApiUnauthorizedException {
-        // Sesión Testing de 7 días vencida o token revocado: limpiar y re-autenticar.
-        await ytAuth.invalidateAndClear(clearRefresh: true);
-        final reSignedIn = await ytAuth.signIn();
-        if (!reSignedIn) {
-          return (
-            added: false,
-            alreadyExists: false,
-            error: 'Sesión expirada. Vuelve a iniciar sesión con Google.',
-          );
-        }
-        token = await ytAuth.getAccessToken(allowInteractive: false);
-        await yt.addVideoToPlaylist(
-          playlistId: playlistId,
-          videoId: track.videoId,
-          accessToken: token,
-        );
-      }
-
-      // 3. Inserción optimista en SQLite, listas en memoria (si es la activa), cola y Supabase.
       final inserted = await db.insertTrackOptimistic(playlistId, track);
       if (activePlaylistId == playlistId) {
         allTracks = [
@@ -1672,11 +1722,45 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
         queue.map((t) => t.videoId).toList(),
       ));
       notifyListeners();
-      return (added: true, alreadyExists: false, error: null);
-    } on YoutubeAuthException catch (e) {
-      return (added: false, alreadyExists: false, error: e.message);
     } catch (e) {
-      return (added: false, alreadyExists: false, error: e.toString());
+      return (added: false, alreadyExists: false, error: 'Error local SQLite: $e');
+    }
+
+    // 3. Remote best-effort: keep local insertion even if GoogleSignIn/YouTube fails.
+    try {
+      var token = await ytAuth.getAccessToken(allowInteractive: true);
+      try {
+        await yt.addVideoToPlaylist(
+          playlistId: playlistId,
+          videoId: track.videoId,
+          accessToken: token,
+        );
+      } on YoutubeApiUnauthorizedException {
+        // Sesión Testing de 7 días vencida o token revocado: limpiar y re-autenticar.
+        await ytAuth.invalidateAndClear(clearRefresh: true);
+        final reSignedIn = await ytAuth.signIn();
+        if (!reSignedIn) {
+          return (
+            added: true,
+            alreadyExists: false,
+            error: 'Agregada localmente (sesión de YouTube pendiente)',
+          );
+        }
+        token = await ytAuth.getAccessToken(allowInteractive: false);
+        await yt.addVideoToPlaylist(
+          playlistId: playlistId,
+          videoId: track.videoId,
+          accessToken: token,
+        );
+      }
+      return (added: true, alreadyExists: false, error: null);
+    } catch (e) {
+      debugPrint('[CARLITOS_YT] remote add skipped (kept local): $e');
+      return (
+        added: true,
+        alreadyExists: false,
+        error: 'Agregada localmente (sincronización con YouTube pendiente)',
+      );
     }
   }
 

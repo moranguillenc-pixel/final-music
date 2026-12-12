@@ -50,6 +50,10 @@ app.*.map.json
 # Local databases, APKs, ephemeral build files & secrets
 *.db
 *.apk
+*.jks
+*.keystore
+key.properties
+android/key.properties
 .env
 android/.gradle/
 linux/flutter/ephemeral/
