@@ -3,13 +3,16 @@ import 'package:carlitos_music/services/lyrics_service.dart';
 import 'package:carlitos_music/theme/app_themes.dart';
 
 void main() {
-  test('All 14 character and design themes are registered', () {
-    expect(appThemes.length, 14);
-    expect(appThemes[AppThemeId.normal]?.name, 'Obsidian Audio');
-    expect(appThemes[AppThemeId.rainbowSix]?.name, 'Zofia (R6)');
+  test('All 12 Stitch character themes are registered', () {
+    expect(appThemes.length, 12);
+    expect(appThemes[AppThemeId.batman]?.name, 'Batman');
+    expect(appThemes[AppThemeId.rainbowSix]?.name, 'Rainbow Six');
     expect(appThemes[AppThemeId.floresMarchitas]?.name, 'Flores Marchitas');
     expect(appThemes[AppThemeId.adaWong]?.name, 'Ada Wong');
     expect(appThemes[AppThemeId.goku]?.name, 'Goku UI');
+    expect(appThemes[AppThemeId.farCry5]?.name, 'Far Cry Saga');
+    final stitchThemes = appThemes.values.where((t) => t.isStitchTheme).toList();
+    expect(stitchThemes.length, 12);
   });
 
   test('LyricsService.sanitizeMetadata cleans Topic, VEVO, tags, ft. and Artist - Song', () {

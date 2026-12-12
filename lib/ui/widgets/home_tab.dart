@@ -198,10 +198,7 @@ class _HomeTabState extends State<HomeTab> {
   }
 
   Widget _buildHeroBanner(AppThemeTokens t, AudioController audio) {
-    if (t.galleryAssets.length >= 3 &&
-        (t.id == AppThemeId.batman ||
-            t.id == AppThemeId.spiderman ||
-            t.id == AppThemeId.rogue)) {
+    if (t.isStitchTheme) {
       return StitchThemeHero(
         tokens: t,
         audio: audio,

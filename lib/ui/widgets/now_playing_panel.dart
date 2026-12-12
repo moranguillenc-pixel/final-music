@@ -906,52 +906,45 @@ class _NowPlayingPanelState extends State<NowPlayingPanel> {
 
   Widget _buildArtworkStage(AppThemeTokens t, AudioController audio) {
     final track = audio.currentTrack;
-    final isBatman = t.id == AppThemeId.batman;
+    final isStitchClassic = t.isStitchTheme;
+    final hasHardShadow = t.hasStitchHardShadow;
     final isSpider = t.id == AppThemeId.spiderman;
-    final isRogue = t.id == AppThemeId.rogue;
-    final artRadius = (isSpider || isRogue || isBatman)
+    final isGlowTheme = t.id == AppThemeId.batman ||
+        t.id == AppThemeId.goku ||
+        t.id == AppThemeId.nightwing ||
+        t.id == AppThemeId.catwoman ||
+        t.id == AppThemeId.wonderWoman;
+    final artRadius = isStitchClassic
         ? t.cardRadius
         : (t.cardRadius * 1.35).clamp(12.0, 22.0);
+    final badgeText = t.stitchPlayerBadge;
 
-    final badgeText = isBatman
-        ? 'BATCOMPUTER // CASE #1939'
-        : isSpider
-            ? 'ISSUE #1962 • SPIDER-SENSE'
-            : isRogue
-                ? 'DANGER ROOM • X-GENE'
-                : null;
-
-    final List<BoxShadow> artShadows = isSpider
+    final List<BoxShadow> artShadows = hasHardShadow
         ? [
             BoxShadow(color: t.primary, offset: const Offset(6, 6), blurRadius: 0),
           ]
-        : isRogue
+        : isGlowTheme
             ? [
-                BoxShadow(color: t.primary, offset: const Offset(6, 6), blurRadius: 0),
+                BoxShadow(
+                  color: t.primary.withValues(alpha: 0.24),
+                  blurRadius: 34,
+                  spreadRadius: 1,
+                ),
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.6),
+                  blurRadius: 28,
+                  offset: const Offset(0, 14),
+                ),
               ]
-            : isBatman
-                ? [
-                    BoxShadow(
-                      color: t.primary.withValues(alpha: 0.22),
-                      blurRadius: 34,
-                      spreadRadius: 1,
-                    ),
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.6),
-                      blurRadius: 28,
-                      offset: const Offset(0, 14),
-                    ),
-                  ]
-                : [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.52),
-                      blurRadius: 36,
-                      spreadRadius: -4,
-                      offset: const Offset(0, 18),
-                    ),
-                  ];
+            : [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.52),
+                  blurRadius: 36,
+                  spreadRadius: -4,
+                  offset: const Offset(0, 18),
+                ),
+              ];
 
-    final isStitchClassic = isBatman || isSpider || isRogue;
     final stageBody = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -966,7 +959,7 @@ class _NowPlayingPanelState extends State<NowPlayingPanel> {
                   borderRadius: BorderRadius.circular(t.cardRadius),
                   border: Border.all(
                     color: isSpider ? t.border : t.border.withValues(alpha: 0.85),
-                    width: (isSpider || isRogue) ? 1.5 : 1,
+                    width: hasHardShadow ? 1.5 : 1,
                   ),
                 ),
                 child: Text(
@@ -995,19 +988,18 @@ class _NowPlayingPanelState extends State<NowPlayingPanel> {
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(artRadius),
                   border: Border.all(
-                    color: (isSpider || isRogue)
+                    color: hasHardShadow
                         ? t.border
-                        : isBatman
+                        : isGlowTheme
                             ? t.secondary.withValues(alpha: 0.65)
-                            : Colors.white.withValues(alpha: 0.12),
-                    width: (isSpider || isRogue) ? 2.2 : 1.2,
+                            : Colors.white.withValues(alpha: 0.14),
+                    width: hasHardShadow ? 2.2 : 1.2,
                   ),
                   boxShadow: artShadows,
                 ),
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(
-                    (artRadius - ((isSpider || isRogue) ? 2.0 : 0.0))
-                        .clamp(0.0, 22.0),
+                    (artRadius - (hasHardShadow ? 2.0 : 0.0)).clamp(0.0, 22.0),
                   ),
                   child: track != null
                       ? HeroMode(
@@ -1057,10 +1049,10 @@ class _NowPlayingPanelState extends State<NowPlayingPanel> {
           color: t.surface.withValues(alpha: 0.72),
           borderRadius: BorderRadius.circular(t.cardRadius),
           border: Border.all(
-            color: t.border.withValues(alpha: (isSpider || isRogue) ? 0.95 : 0.75),
-            width: (isSpider || isRogue) ? 2.0 : 1.0,
+            color: t.border.withValues(alpha: hasHardShadow ? 0.95 : 0.78),
+            width: hasHardShadow ? 2.0 : 1.0,
           ),
-          gradient: isBatman
+          gradient: isGlowTheme
               ? RadialGradient(
                   center: const Alignment(0, -0.15),
                   radius: 0.95,
@@ -1070,10 +1062,10 @@ class _NowPlayingPanelState extends State<NowPlayingPanel> {
                   ],
                 )
               : null,
-          boxShadow: (isSpider || isRogue)
+          boxShadow: hasHardShadow
               ? [
                   BoxShadow(
-                    color: isSpider ? t.secondary : t.secondary,
+                    color: t.secondary,
                     offset: const Offset(4, 4),
                     blurRadius: 0,
                   ),

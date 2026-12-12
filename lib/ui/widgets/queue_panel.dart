@@ -14,10 +14,10 @@ class QueuePanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = AppThemeTokens.of(context);
     final upNext = audio.upNext;
-    final isBatman = t.id == AppThemeId.batman;
+    final isStitch = t.isStitchTheme;
+    final hasHardShadow = t.hasStitchHardShadow;
     final isSpider = t.id == AppThemeId.spiderman;
-    final isRogue = t.id == AppThemeId.rogue;
-    final isStitch = isBatman || isSpider || isRogue;
+    final isWideTrack = t.archetype == ThemeArchetype.tacticalHud || t.id == AppThemeId.rogue;
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 280),
@@ -38,9 +38,9 @@ class QueuePanel extends StatelessWidget {
                     borderRadius: BorderRadius.circular(t.cardRadius),
                     border: Border.all(
                       color: t.border,
-                      width: (isSpider || isRogue) ? 1.8 : 1.0,
+                      width: hasHardShadow ? 1.8 : 1.0,
                     ),
-                    boxShadow: (isSpider || isRogue)
+                    boxShadow: hasHardShadow
                         ? [
                             BoxShadow(
                               color: isSpider ? t.secondary : t.primary,
@@ -60,7 +60,7 @@ class QueuePanel extends StatelessWidget {
                     fontSize: isStitch ? 20 : 16,
                     fontWeight: FontWeight.w700,
                     color: t.textPrimary,
-                    letterSpacing: isBatman || isRogue ? 1.0 : 0,
+                    letterSpacing: isWideTrack ? 0.9 : 0,
                   )),
                 ),
                 Container(
@@ -180,9 +180,9 @@ class QueuePanel extends StatelessWidget {
                           borderRadius: BorderRadius.circular(t.cardRadius),
                           border: Border.all(
                             color: i == 0 ? t.primary : t.border.withValues(alpha: 0.75),
-                            width: (isSpider || isRogue) ? 1.4 : 1.0,
+                            width: hasHardShadow ? 1.4 : 1.0,
                           ),
-                          boxShadow: (isSpider || isRogue)
+                          boxShadow: hasHardShadow
                               ? [
                                   BoxShadow(
                                     color: (i == 0 ? t.primary : t.secondary)

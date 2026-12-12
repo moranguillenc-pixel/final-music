@@ -26,9 +26,49 @@ class StitchThemeHero extends StatelessWidget {
   Widget build(BuildContext context) {
     return switch (tokens.id) {
       AppThemeId.batman => _buildBatmanHero(context),
+      AppThemeId.rainbowSix => _buildTacticalCamHero(
+          cam1Label: 'CAM-01 // CAVEIRA',
+          cam2Label: 'CAM-02 // MIRA',
+          cam3Label: 'CAM-03 // ELA',
+        ),
       AppThemeId.spiderman => _buildSpiderManHero(context),
       AppThemeId.rogue => _buildRogueHero(context),
-      _ => const SizedBox.shrink(),
+      AppThemeId.blackCat => _buildBlackCatFilmstripHero(),
+      AppThemeId.floresMarchitas => _buildPetalHerbariumHero(),
+      AppThemeId.goku => _buildDiagonalEnergyHero(
+          label1: 'ULTRA INSTINCT',
+          label2: 'KI // 02',
+          label3: 'AURA // 03',
+          showGlow: true,
+        ),
+      AppThemeId.nightwing => _buildDiagonalEnergyHero(
+          label1: 'BLÜDHAVEN',
+          label2: 'NIGHT // 02',
+          label3: 'WING // 03',
+          showGlow: false,
+        ),
+      AppThemeId.adaWong => _buildEditorialGalleryHero(
+          slot1Tag: 'DOSSIER 01',
+          slot2Tag: 'EVIDENCE 02',
+          slot3Tag: 'FILE 03',
+          displayTitle: 'AGENTE EN\nSOMBRAS',
+          diamondSlot1: false,
+          align1: const Alignment(0, -0.55),
+          align2: const Alignment(0, -0.82),
+          align3: const Alignment(0, -0.55),
+        ),
+      AppThemeId.catwoman => _buildEditorialGalleryHero(
+          slot1Tag: 'HEIST 01',
+          slot2Tag: 'VELVET 02',
+          slot3Tag: 'GOTHAM 03',
+          displayTitle: 'GOTHAM\nVELVET',
+          diamondSlot1: true,
+          align1: const Alignment(0, -0.60),
+          align2: const Alignment(0, -0.55),
+          align3: const Alignment(0, -0.82),
+        ),
+      AppThemeId.wonderWoman => _buildImperialGalleryHero(),
+      AppThemeId.farCry5 => _buildPostcardSagaHero(),
     };
   }
 
@@ -59,7 +99,7 @@ class StitchThemeHero extends StatelessWidget {
           ClipPath(
             clipper: _BatVisorClipper(),
             child: Container(
-              height: 148,
+              height: 220,
               width: double.infinity,
               decoration: BoxDecoration(
                 color: t.surfaceHigh,
@@ -71,7 +111,7 @@ class StitchThemeHero extends StatelessWidget {
                   Image.asset(
                     imgs[0],
                     fit: BoxFit.cover,
-                    alignment: const Alignment(0, -0.82),
+                    alignment: const Alignment(0, -0.70),
                     cacheWidth: 900,
                   ),
                   DecoratedBox(
@@ -155,10 +195,12 @@ class StitchThemeHero extends StatelessWidget {
     AppThemeTokens t,
     String asset,
     String label,
-    Color accent,
-  ) {
+    Color accent, {
+    double height = 168,
+    Alignment alignment = const Alignment(0, -0.55),
+  }) {
     return Container(
-      height: 82,
+      height: height,
       decoration: BoxDecoration(
         color: t.surfaceHigh,
         borderRadius: BorderRadius.circular(t.cardRadius),
@@ -171,8 +213,8 @@ class StitchThemeHero extends StatelessWidget {
           Image.asset(
             asset,
             fit: BoxFit.cover,
-            alignment: const Alignment(0, -0.45),
-            cacheWidth: 500,
+            alignment: alignment,
+            cacheWidth: 560,
           ),
           DecoratedBox(
             decoration: BoxDecoration(
@@ -294,7 +336,7 @@ class StitchThemeHero extends StatelessWidget {
               Expanded(
                 flex: 5,
                 child: Container(
-                  height: 196,
+                  height: 224,
                   decoration: BoxDecoration(
                     border: Border.all(color: t.border, width: 2),
                     boxShadow: [
@@ -308,8 +350,8 @@ class StitchThemeHero extends StatelessWidget {
                   child: Image.asset(
                     imgs[0],
                     fit: BoxFit.cover,
-                    alignment: const Alignment(0, -0.2),
-                    cacheWidth: 600,
+                    alignment: const Alignment(0, -0.45),
+                    cacheWidth: 640,
                   ),
                 ),
               ),
@@ -320,11 +362,23 @@ class StitchThemeHero extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: _comicMiniPanel(t, imgs[1], 'PANEL 02', t.primary),
+                child: _comicMiniPanel(
+                  t,
+                  imgs[1],
+                  'PANEL 02',
+                  t.primary,
+                  alignment: const Alignment(0, -0.50),
+                ),
               ),
               const SizedBox(width: 10),
               Expanded(
-                child: _comicMiniPanel(t, imgs[2], 'PANEL 03', t.secondary),
+                child: _comicMiniPanel(
+                  t,
+                  imgs[2],
+                  'PANEL 03',
+                  t.secondary,
+                  alignment: const Alignment(0, -0.35),
+                ),
               ),
             ],
           ),
@@ -337,10 +391,11 @@ class StitchThemeHero extends StatelessWidget {
     AppThemeTokens t,
     String asset,
     String label,
-    Color shadowColor,
-  ) {
+    Color shadowColor, {
+    Alignment alignment = const Alignment(0, -0.45),
+  }) {
     return Container(
-      height: 80,
+      height: 166,
       decoration: BoxDecoration(
         border: Border.all(color: t.border, width: 1.8),
         boxShadow: [
@@ -353,8 +408,8 @@ class StitchThemeHero extends StatelessWidget {
           Image.asset(
             asset,
             fit: BoxFit.cover,
-            alignment: const Alignment(0, -0.45),
-            cacheWidth: 500,
+            alignment: alignment,
+            cacheWidth: 560,
           ),
           Positioned(
             right: 4,
@@ -401,8 +456,8 @@ class StitchThemeHero extends StatelessWidget {
             children: [
               // Foto 01 Square Trading-Card portrait
               Container(
-                width: 96,
-                height: 112,
+                width: 118,
+                height: 152,
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(4),
                   border: Border.all(color: t.primary, width: 2),
@@ -418,8 +473,8 @@ class StitchThemeHero extends StatelessWidget {
                 child: Image.asset(
                   imgs[0],
                   fit: BoxFit.cover,
-                  alignment: const Alignment(0, -0.35),
-                  cacheWidth: 420,
+                  alignment: const Alignment(0, -0.55),
+                  cacheWidth: 520,
                 ),
               ),
               const SizedBox(width: 12),
@@ -484,7 +539,7 @@ class StitchThemeHero extends StatelessWidget {
     Color borderCol,
   ) {
     return Container(
-      height: 86,
+      height: 168,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(4),
         border: Border.all(color: borderCol, width: 1.8),
@@ -496,8 +551,8 @@ class StitchThemeHero extends StatelessWidget {
           Image.asset(
             asset,
             fit: BoxFit.cover,
-            alignment: const Alignment(0, -0.55),
-            cacheWidth: 500,
+            alignment: const Alignment(0, -0.60),
+            cacheWidth: 560,
           ),
           DecoratedBox(
             decoration: BoxDecoration(
@@ -524,6 +579,725 @@ class StitchThemeHero extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // TACTICAL CAM HERO (Rainbow Six Siege: Caveira, Mira, Ela)
+  // ---------------------------------------------------------------------------
+  Widget _buildTacticalCamHero({
+    required String cam1Label,
+    required String cam2Label,
+    required String cam3Label,
+  }) {
+    final t = tokens;
+    final imgs = t.galleryAssets;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: t.surface,
+        borderRadius: BorderRadius.circular(t.cardRadius),
+        border: Border.all(color: t.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            height: 152,
+            width: double.infinity,
+            decoration: BoxDecoration(
+              color: t.surfaceHigh,
+              borderRadius: BorderRadius.circular(t.cardRadius),
+              border: Border.all(color: t.primary.withValues(alpha: 0.7)),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Image.asset(
+                  imgs[0],
+                  fit: BoxFit.cover,
+                  alignment: const Alignment(0, -0.55),
+                  cacheWidth: 900,
+                ),
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        t.bg.withValues(alpha: 0.14),
+                        t.bg.withValues(alpha: 0.72),
+                      ],
+                    ),
+                  ),
+                ),
+                Positioned(
+                  top: 8,
+                  left: 10,
+                  child: _tagPill(t, cam1Label, t.primary),
+                ),
+                Positioned(
+                  top: 8,
+                  right: 10,
+                  child: _tagPill(t, 'LIVE', t.secondary),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(child: _batmanCamTile(t, imgs[1], cam2Label, t.secondary)),
+              const SizedBox(width: 8),
+              Expanded(child: _batmanCamTile(t, imgs[2], cam3Label, t.primary)),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(
+            t.heroTag,
+            style: t.monoFont(TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w700,
+              color: t.secondary,
+              letterSpacing: 1.2,
+            )),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            t.heroTitle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: t.headingFont(TextStyle(
+              fontSize: 30,
+              fontWeight: FontWeight.w700,
+              height: 1.05,
+              color: t.textPrimary,
+            )),
+          ),
+          const SizedBox(height: 4),
+          _nowQueueRow(t),
+          const SizedBox(height: 12),
+          _actionButtonsRow(t, hardShadow: false),
+        ],
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // BLACK CAT — 35mm Noir Filmstrip (0px corners, sprocket holes, hard pink offset)
+  // ---------------------------------------------------------------------------
+  Widget _buildBlackCatFilmstripHero() {
+    final t = tokens;
+    final imgs = t.galleryAssets;
+    Widget sprockets() => Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: List.generate(
+            9,
+            (_) => Container(
+              width: 14,
+              height: 7,
+              decoration: BoxDecoration(
+                color: t.bg,
+                border: Border.all(color: t.border.withValues(alpha: 0.45)),
+              ),
+            ),
+          ),
+        );
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: t.surface,
+        border: Border.all(color: t.border, width: 1.8),
+        boxShadow: [
+          BoxShadow(color: t.primary, offset: const Offset(4, 4), blurRadius: 0),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          sprockets(),
+          const SizedBox(height: 8),
+          Container(
+            height: 224,
+            width: double.infinity,
+            decoration: BoxDecoration(border: Border.all(color: t.border)),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Image.asset(
+                  imgs[0],
+                  fit: BoxFit.cover,
+                  alignment: const Alignment(0, -0.45),
+                  cacheWidth: 900,
+                ),
+                Positioned(
+                  left: 8,
+                  bottom: 6,
+                  child: _tagPill(t, 'FOTOGRAMA 01 // NOIR', t.primary),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: _batmanCamTile(
+                  t,
+                  imgs[1],
+                  'FRAME 02',
+                  t.primary,
+                  alignment: const Alignment(0, -0.78),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _batmanCamTile(
+                  t,
+                  imgs[2],
+                  'FRAME 03',
+                  t.secondary,
+                  alignment: const Alignment(0, -0.45),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          sprockets(),
+          const SizedBox(height: 10),
+          Text(
+            t.heroTag,
+            style: t.monoFont(TextStyle(
+              fontSize: 10,
+              color: t.primary,
+              letterSpacing: 1.1,
+            )),
+          ),
+          const SizedBox(height: 2),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              t.heroTitle,
+              maxLines: 1,
+              style: t.headingFont(TextStyle(
+                fontSize: 23,
+                fontWeight: FontWeight.w700,
+                color: t.textPrimary,
+              )),
+            ),
+          ),
+          const SizedBox(height: 4),
+          _nowQueueRow(t),
+          const SizedBox(height: 12),
+          _actionButtonsRow(t, hardShadow: true),
+        ],
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // FLORES MARCHITAS — Asymmetric Petal Herbarium (44 / 12 / 44 / 12)
+  // ---------------------------------------------------------------------------
+  Widget _buildPetalHerbariumHero() {
+    final t = tokens;
+    final imgs = t.galleryAssets;
+    const petalRadius = BorderRadius.only(
+      topLeft: Radius.circular(38),
+      topRight: Radius.circular(10),
+      bottomRight: Radius.circular(38),
+      bottomLeft: Radius.circular(10),
+    );
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: t.surface,
+        borderRadius: BorderRadius.circular(t.cardRadius),
+        border: Border.all(color: t.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              ClipRRect(
+                borderRadius: petalRadius,
+                child: Container(
+                  width: 132,
+                  height: 162,
+                  decoration: BoxDecoration(
+                    border: Border.all(color: t.primary, width: 1.4),
+                    borderRadius: petalRadius,
+                  ),
+                  child: Image.asset(
+                    imgs[0],
+                    fit: BoxFit.cover,
+                    alignment: const Alignment(0, -0.45),
+                    cacheWidth: 600,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'HERBARIO N° 04',
+                      style: t.monoFont(TextStyle(
+                        fontSize: 10,
+                        color: t.primary,
+                        letterSpacing: 1.0,
+                      )),
+                    ),
+                    const SizedBox(height: 4),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        'PÉTALOS EN\nSILENCIO',
+                        style: t.headingFont(TextStyle(
+                          fontSize: 26,
+                          fontWeight: FontWeight.w700,
+                          height: 1.05,
+                          color: t.textPrimary,
+                        )),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    _nowQueueRow(t),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: _roundedMiniSlot(
+                  t,
+                  imgs[1],
+                  114,
+                  t.border,
+                  alignment: const Alignment(0, -0.55),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _roundedMiniSlot(
+                  t,
+                  imgs[2],
+                  114,
+                  t.primary.withValues(alpha: 0.75),
+                  alignment: const Alignment(0, -0.50),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          _actionButtonsRow(t, hardShadow: false),
+        ],
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // DIAGONAL ENERGY HERO (Goku UI & Nightwing)
+  // ---------------------------------------------------------------------------
+  Widget _buildDiagonalEnergyHero({
+    required String label1,
+    required String label2,
+    required String label3,
+    required bool showGlow,
+  }) {
+    final t = tokens;
+    final imgs = t.galleryAssets;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: t.surface,
+        borderRadius: BorderRadius.circular(t.cardRadius),
+        border: Border.all(color: t.primary.withValues(alpha: 0.65), width: 1.3),
+        boxShadow: showGlow
+            ? [
+                BoxShadow(
+                  color: t.primary.withValues(alpha: 0.18),
+                  blurRadius: 24,
+                  spreadRadius: -2,
+                ),
+              ]
+            : null,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ClipPath(
+            clipper: _DiagonalSlashClipper(),
+            child: Container(
+              height: 224,
+              width: double.infinity,
+              color: t.surfaceHigh,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Image.asset(
+                    imgs[0],
+                    fit: BoxFit.cover,
+                    alignment: const Alignment(0, -0.60),
+                    cacheWidth: 900,
+                  ),
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Colors.transparent,
+                          t.bg.withValues(alpha: 0.75),
+                        ],
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    left: 10,
+                    top: 10,
+                    child: _tagPill(t, label1, t.primary),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(child: _batmanCamTile(t, imgs[1], label2, t.primary)),
+              const SizedBox(width: 8),
+              Expanded(child: _batmanCamTile(t, imgs[2], label3, t.secondary)),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(
+            t.heroTag,
+            style: t.monoFont(TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w700,
+              color: t.secondary,
+              letterSpacing: 1.2,
+            )),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            t.heroTitle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: t.headingFont(TextStyle(
+              fontSize: 28,
+              fontWeight: FontWeight.w700,
+              color: t.textPrimary,
+            )),
+          ),
+          const SizedBox(height: 4),
+          _nowQueueRow(t),
+          const SizedBox(height: 12),
+          _actionButtonsRow(t, hardShadow: false),
+        ],
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // EDITORIAL GALLERY HERO (Ada Wong Dossier & Catwoman Velvet Diamond)
+  // ---------------------------------------------------------------------------
+  Widget _buildEditorialGalleryHero({
+    required String slot1Tag,
+    required String slot2Tag,
+    required String slot3Tag,
+    required String displayTitle,
+    required bool diamondSlot1,
+    required Alignment align1,
+    required Alignment align2,
+    required Alignment align3,
+  }) {
+    final t = tokens;
+    final imgs = t.galleryAssets;
+    final portrait = Container(
+      width: 136,
+      height: 180,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(diamondSlot1 ? 0 : t.cardRadius),
+        border: Border.all(
+          color: diamondSlot1 ? t.primary : t.secondary.withValues(alpha: 0.75),
+          width: 1.5,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Image.asset(
+        imgs[0],
+        fit: BoxFit.cover,
+        alignment: align1,
+        cacheWidth: 560,
+      ),
+    );
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: t.surface,
+        borderRadius: BorderRadius.circular(t.cardRadius),
+        border: Border.all(color: t.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              diamondSlot1
+                  ? ClipPath(clipper: _DiamondBevelClipper(), child: portrait)
+                  : portrait,
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _tagPill(t, slot1Tag, t.secondary),
+                    const SizedBox(height: 6),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        displayTitle,
+                        style: t.headingFont(TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w700,
+                          height: 1.08,
+                          color: t.textPrimary,
+                        )),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    _nowQueueRow(t),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: _batmanCamTile(
+                  t,
+                  imgs[1],
+                  slot2Tag,
+                  t.primary,
+                  height: 170,
+                  alignment: align2,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _batmanCamTile(
+                  t,
+                  imgs[2],
+                  slot3Tag,
+                  t.secondary,
+                  height: 170,
+                  alignment: align3,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          _actionButtonsRow(t, hardShadow: false),
+        ],
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // WONDER WOMAN — Imperial Gold Framed Gallery
+  // ---------------------------------------------------------------------------
+  Widget _buildImperialGalleryHero() {
+    final t = tokens;
+    final imgs = t.galleryAssets;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: t.surface,
+        borderRadius: BorderRadius.circular(t.cardRadius),
+        border: Border.all(color: t.primary.withValues(alpha: 0.75), width: 1.4),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Text(
+            t.heroTag,
+            style: t.bodyFont(TextStyle(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w700,
+              color: t.primary,
+              letterSpacing: 1.6,
+            )),
+          ),
+          const SizedBox(height: 4),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              t.heroTitle,
+              maxLines: 1,
+              style: t.headingFont(TextStyle(
+                fontSize: 25,
+                fontWeight: FontWeight.w700,
+                color: t.textPrimary,
+              )),
+            ),
+          ),
+          const SizedBox(height: 10),
+          _roundedMiniSlot(
+            t,
+            imgs[0],
+            220,
+            t.primary,
+            alignment: const Alignment(0, -0.78),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: _roundedMiniSlot(
+                  t,
+                  imgs[1],
+                  168,
+                  t.secondary,
+                  alignment: const Alignment(0, -0.55),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: _roundedMiniSlot(
+                  t,
+                  imgs[2],
+                  168,
+                  t.primary.withValues(alpha: 0.75),
+                  alignment: const Alignment(0, -0.75),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          _nowQueueRow(t),
+          const SizedBox(height: 12),
+          _actionButtonsRow(t, hardShadow: false),
+        ],
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // FAR CRY SAGA — 3 / 5 / 6 Analog Postcard Montage
+  // ---------------------------------------------------------------------------
+  Widget _buildPostcardSagaHero() {
+    final t = tokens;
+    final imgs = t.galleryAssets;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: t.surface,
+        borderRadius: BorderRadius.circular(t.cardRadius),
+        border: Border.all(color: t.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            height: 220,
+            width: double.infinity,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(t.cardRadius),
+              border: Border.all(color: t.primary.withValues(alpha: 0.6)),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Image.asset(
+                  imgs[0],
+                  fit: BoxFit.cover,
+                  alignment: const Alignment(0, -0.60),
+                  cacheWidth: 900,
+                ),
+                Positioned(
+                  left: 8,
+                  bottom: 6,
+                  child: _tagPill(t, 'FC3 // VAAS', t.primary),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(child: _batmanCamTile(t, imgs[1], 'FC5 // HOPE', t.primary)),
+              const SizedBox(width: 8),
+              Expanded(child: _batmanCamTile(t, imgs[2], 'FC6 // YARA', t.secondary)),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Text(
+            t.heroTag,
+            style: t.monoFont(TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.w700,
+              color: t.secondary,
+              letterSpacing: 1.2,
+            )),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            t.heroTitle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: t.headingFont(TextStyle(
+              fontSize: 28,
+              fontWeight: FontWeight.w700,
+              color: t.textPrimary,
+            )),
+          ),
+          const SizedBox(height: 4),
+          _nowQueueRow(t),
+          const SizedBox(height: 12),
+          _actionButtonsRow(t, hardShadow: false),
+        ],
+      ),
+    );
+  }
+
+  Widget _roundedMiniSlot(
+    AppThemeTokens t,
+    String asset,
+    double height,
+    Color borderCol, {
+    Alignment alignment = const Alignment(0, -0.55),
+  }) {
+    return Container(
+      width: double.infinity,
+      height: height,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(t.cardRadius),
+        border: Border.all(color: borderCol, width: 1.2),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Image.asset(
+        asset,
+        fit: BoxFit.cover,
+        alignment: alignment,
+        cacheWidth: 560,
       ),
     );
   }
@@ -717,6 +1491,44 @@ class _BatVisorClipper extends CustomClipper<Path> {
       ..lineTo(w * 0.92, h)
       ..lineTo(w * 0.08, h)
       ..lineTo(0, h * 0.84)
+      ..close();
+  }
+
+  @override
+  bool shouldReclip(covariant CustomClipper<Path> oldClipper) => false;
+}
+
+class _DiagonalSlashClipper extends CustomClipper<Path> {
+  @override
+  Path getClip(Size size) {
+    final w = size.width;
+    final h = size.height;
+    return Path()
+      ..moveTo(14, 0)
+      ..lineTo(w, 0)
+      ..lineTo(w - 14, h)
+      ..lineTo(0, h)
+      ..close();
+  }
+
+  @override
+  bool shouldReclip(covariant CustomClipper<Path> oldClipper) => false;
+}
+
+class _DiamondBevelClipper extends CustomClipper<Path> {
+  @override
+  Path getClip(Size size) {
+    final w = size.width;
+    final h = size.height;
+    return Path()
+      ..moveTo(14, 0)
+      ..lineTo(w - 14, 0)
+      ..lineTo(w, 14)
+      ..lineTo(w, h - 14)
+      ..lineTo(w - 14, h)
+      ..lineTo(14, h)
+      ..lineTo(0, h - 14)
+      ..lineTo(0, 14)
       ..close();
   }
 
