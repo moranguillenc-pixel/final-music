@@ -6,6 +6,7 @@ import '../../services/audio_controller.dart';
 import '../../services/database_service.dart';
 import '../../theme/app_themes.dart';
 import 'animated_eq_bars.dart';
+import 'stitch_theme_heroes.dart';
 import 'tactile_interactive.dart';
 import 'theme_decorations.dart';
 import 'track_options_sheet.dart';
@@ -197,6 +198,28 @@ class _HomeTabState extends State<HomeTab> {
   }
 
   Widget _buildHeroBanner(AppThemeTokens t, AudioController audio) {
+    if (t.galleryAssets.length >= 3 &&
+        (t.id == AppThemeId.batman ||
+            t.id == AppThemeId.spiderman ||
+            t.id == AppThemeId.rogue)) {
+      return StitchThemeHero(
+        tokens: t,
+        audio: audio,
+        onPlayToggle: () {
+          if (audio.currentTrack != null) {
+            audio.togglePlayPause();
+          } else {
+            audio.playAt(0);
+          }
+          widget.onOpenPlayer();
+        },
+        onShuffle: () {
+          audio.shuffleQueue();
+          widget.onOpenPlayer();
+        },
+      );
+    }
+
     final isWide = MediaQuery.sizeOf(context).width >= 640;
     final isCentered = t.archetype == ThemeArchetype.atmosphericMinimal;
     final isEditorial = t.archetype == ThemeArchetype.editorialNoir;

@@ -906,64 +906,181 @@ class _NowPlayingPanelState extends State<NowPlayingPanel> {
 
   Widget _buildArtworkStage(AppThemeTokens t, AudioController audio) {
     final track = audio.currentTrack;
-    final artRadius = (t.cardRadius * 1.35).clamp(12.0, 22.0);
-    return Center(
-      key: const ValueKey('artwork'),
-      child: AnimatedScale(
-        scale: audio.isPlaying ? 1.0 : 0.94,
-        duration: const Duration(milliseconds: 340),
-        curve: Curves.easeOutCubic,
-        child: AspectRatio(
-          aspectRatio: 1,
-          child: Container(
-            constraints: const BoxConstraints(maxWidth: 360, maxHeight: 360),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(artRadius),
-              border: Border.all(
-                color: Colors.white.withValues(alpha: 0.12),
-                width: 1,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.52),
-                  blurRadius: 36,
-                  spreadRadius: -4,
-                  offset: const Offset(0, 18),
+    final isBatman = t.id == AppThemeId.batman;
+    final isSpider = t.id == AppThemeId.spiderman;
+    final isRogue = t.id == AppThemeId.rogue;
+    final artRadius = (isSpider || isRogue || isBatman)
+        ? t.cardRadius
+        : (t.cardRadius * 1.35).clamp(12.0, 22.0);
+
+    final badgeText = isBatman
+        ? 'BATCOMPUTER // CASE #1939'
+        : isSpider
+            ? 'ISSUE #1962 • SPIDER-SENSE'
+            : isRogue
+                ? 'DANGER ROOM • X-GENE'
+                : null;
+
+    final List<BoxShadow> artShadows = isSpider
+        ? [
+            BoxShadow(color: t.primary, offset: const Offset(6, 6), blurRadius: 0),
+          ]
+        : isRogue
+            ? [
+                BoxShadow(color: t.primary, offset: const Offset(6, 6), blurRadius: 0),
+              ]
+            : isBatman
+                ? [
+                    BoxShadow(
+                      color: t.primary.withValues(alpha: 0.22),
+                      blurRadius: 34,
+                      spreadRadius: 1,
+                    ),
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.6),
+                      blurRadius: 28,
+                      offset: const Offset(0, 14),
+                    ),
+                  ]
+                : [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.52),
+                      blurRadius: 36,
+                      spreadRadius: -4,
+                      offset: const Offset(0, 18),
+                    ),
+                  ];
+
+    final isStitchClassic = isBatman || isSpider || isRogue;
+    final stageBody = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (badgeText != null) ...[
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                decoration: BoxDecoration(
+                  color: isSpider ? t.secondary : t.surface.withValues(alpha: 0.9),
+                  borderRadius: BorderRadius.circular(t.cardRadius),
+                  border: Border.all(
+                    color: isSpider ? t.border : t.border.withValues(alpha: 0.85),
+                    width: (isSpider || isRogue) ? 1.5 : 1,
+                  ),
                 ),
-              ],
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(artRadius),
-              child: track != null
-                  ? HeroMode(
-                      enabled: widget.enableHero,
-                      child: Hero(
-                        tag: 'art_${track.videoId}',
-                        child: CachedNetworkImage(
-                          imageUrl: track.thumbnailUrl,
-                          fit: BoxFit.cover,
-                          errorWidget: (_, _, _) => Container(
-                            color: t.surface,
-                            child: Icon(
-                              Icons.music_note_rounded,
-                              size: 72,
-                              color: t.textMuted,
+                child: Text(
+                  badgeText,
+                  style: t.monoFont(TextStyle(
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 1.0,
+                    color: isSpider ? t.bg : t.secondary,
+                  )),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+        ],
+        Flexible(
+          child: AnimatedScale(
+            scale: audio.isPlaying ? 1.0 : 0.94,
+            duration: const Duration(milliseconds: 340),
+            curve: Curves.easeOutCubic,
+            child: AspectRatio(
+              aspectRatio: 1,
+              child: Container(
+                constraints: const BoxConstraints(maxWidth: 330, maxHeight: 330),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(artRadius),
+                  border: Border.all(
+                    color: (isSpider || isRogue)
+                        ? t.border
+                        : isBatman
+                            ? t.secondary.withValues(alpha: 0.65)
+                            : Colors.white.withValues(alpha: 0.12),
+                    width: (isSpider || isRogue) ? 2.2 : 1.2,
+                  ),
+                  boxShadow: artShadows,
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(
+                    (artRadius - ((isSpider || isRogue) ? 2.0 : 0.0))
+                        .clamp(0.0, 22.0),
+                  ),
+                  child: track != null
+                      ? HeroMode(
+                          enabled: widget.enableHero,
+                          child: Hero(
+                            tag: 'art_${track.videoId}',
+                            child: CachedNetworkImage(
+                              imageUrl: track.thumbnailUrl,
+                              fit: BoxFit.cover,
+                              errorWidget: (_, _, _) => Container(
+                                color: t.surface,
+                                child: Icon(
+                                  Icons.music_note_rounded,
+                                  size: 72,
+                                  color: t.textMuted,
+                                ),
+                              ),
                             ),
                           ),
+                        )
+                      : Container(
+                          color: t.surface,
+                          child: Icon(
+                            Icons.music_note_rounded,
+                            size: 72,
+                            color: t.primary,
+                          ),
                         ),
-                      ),
-                    )
-                  : Container(
-                      color: t.surface,
-                      child: Icon(
-                        Icons.music_note_rounded,
-                        size: 72,
-                        color: t.primary,
-                      ),
-                    ),
+                ),
+              ),
             ),
           ),
         ),
+      ],
+    );
+
+    if (!isStitchClassic) {
+      return Center(key: const ValueKey('artwork'), child: stageBody);
+    }
+
+    return Center(
+      key: const ValueKey('artwork'),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 16),
+        decoration: BoxDecoration(
+          color: t.surface.withValues(alpha: 0.72),
+          borderRadius: BorderRadius.circular(t.cardRadius),
+          border: Border.all(
+            color: t.border.withValues(alpha: (isSpider || isRogue) ? 0.95 : 0.75),
+            width: (isSpider || isRogue) ? 2.0 : 1.0,
+          ),
+          gradient: isBatman
+              ? RadialGradient(
+                  center: const Alignment(0, -0.15),
+                  radius: 0.95,
+                  colors: [
+                    t.primary.withValues(alpha: 0.16),
+                    t.surface.withValues(alpha: 0.75),
+                  ],
+                )
+              : null,
+          boxShadow: (isSpider || isRogue)
+              ? [
+                  BoxShadow(
+                    color: isSpider ? t.secondary : t.secondary,
+                    offset: const Offset(4, 4),
+                    blurRadius: 0,
+                  ),
+                ]
+              : null,
+        ),
+        child: stageBody,
       ),
     );
   }

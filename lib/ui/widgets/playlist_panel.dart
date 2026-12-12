@@ -52,28 +52,78 @@ class _PlaylistPanelState extends State<PlaylistPanel> {
     final activePl = audio.activePlaylist;
     final titleText = activePl.isEditable ? defaultTitle : activePl.title;
 
+    final isBatman = t.id == AppThemeId.batman;
+    final isSpider = t.id == AppThemeId.spiderman;
+    final isRogue = t.id == AppThemeId.rogue;
+    final isStitchHeader = isBatman || isSpider || isRogue;
+    final stitchTag = isBatman
+        ? 'WAYNE TECH // ARCHIVE'
+        : isSpider
+            ? 'DAILY BUGLE • ARCHIVO'
+            : isRogue
+                ? 'X-MEN 90s • MUTANT LIST'
+                : null;
+
     return AnimatedContainer(
       duration: const Duration(milliseconds: 280),
       color: t.surfaceLow,
       child: Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+          Container(
+            margin: isStitchHeader
+                ? const EdgeInsets.fromLTRB(14, 12, 14, 10)
+                : EdgeInsets.zero,
+            padding: isStitchHeader
+                ? const EdgeInsets.fromLTRB(14, 10, 8, 10)
+                : const EdgeInsets.fromLTRB(16, 16, 16, 8),
+            decoration: isStitchHeader
+                ? BoxDecoration(
+                    color: t.surface,
+                    borderRadius: BorderRadius.circular(t.cardRadius),
+                    border: Border.all(
+                      color: t.border,
+                      width: (isSpider || isRogue) ? 1.8 : 1.0,
+                    ),
+                    boxShadow: (isSpider || isRogue)
+                        ? [
+                            BoxShadow(
+                              color: t.primary,
+                              offset: const Offset(3, 3),
+                              blurRadius: 0,
+                            ),
+                          ]
+                        : null,
+                  )
+                : null,
             child: Row(
               children: [
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      if (stitchTag != null) ...[
+                        Text(
+                          stitchTag,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: t.monoFont(TextStyle(
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w700,
+                            color: t.secondary,
+                            letterSpacing: 1.0,
+                          )),
+                        ),
+                        const SizedBox(height: 2),
+                      ],
                       Text(
                         titleText,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: t.headingFont(TextStyle(
-                          fontSize: 22,
+                          fontSize: isStitchHeader ? 24 : 22,
                           fontWeight: FontWeight.w700,
                           color: t.textPrimary,
-                          letterSpacing: t.id == AppThemeId.batman ? 1.2 : -0.3,
+                          letterSpacing: isBatman ? 1.2 : (isRogue ? 0.8 : -0.3),
                         )),
                       ),
                       const SizedBox(height: 2),
