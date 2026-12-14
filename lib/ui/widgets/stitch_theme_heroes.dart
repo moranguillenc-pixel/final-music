@@ -4,6 +4,7 @@ import '../../services/audio_controller.dart';
 import '../../theme/app_themes.dart';
 import 'animated_eq_bars.dart';
 import 'batman_hud_widgets.dart';
+import 'nightwing_kinetic_widgets.dart';
 import 'r6_tactical_widgets.dart';
 import 'tactile_interactive.dart';
 
@@ -49,11 +50,11 @@ class StitchThemeHero extends StatelessWidget {
           label3: 'AURA // 03',
           showGlow: true,
         ),
-      AppThemeId.nightwing => _buildDiagonalEnergyHero(
-          label1: 'BLÜDHAVEN',
-          label2: 'NIGHT // 02',
-          label3: 'WING // 03',
-          showGlow: false,
+      AppThemeId.nightwing => NightwingKineticHomeHero(
+          tokens: tokens,
+          audio: audio,
+          onPlayToggle: onPlayToggle,
+          onShuffle: onShuffle,
         ),
       AppThemeId.adaWong => _buildEditorialGalleryHero(
           slot1Tag: 'DOSSIER 01',
