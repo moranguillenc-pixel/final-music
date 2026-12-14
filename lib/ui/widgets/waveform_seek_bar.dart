@@ -10,6 +10,8 @@ class WaveformSeekBar extends StatefulWidget {
   final Duration duration;
   final Color activeColor;
   final Color inactiveColor;
+  final Color? thumbColor;
+  final bool angularBars;
   final ValueChanged<Duration> onSeek;
 
   const WaveformSeekBar({
@@ -20,6 +22,8 @@ class WaveformSeekBar extends StatefulWidget {
     required this.activeColor,
     required this.inactiveColor,
     required this.onSeek,
+    this.thumbColor,
+    this.angularBars = false,
   });
 
   @override
@@ -118,6 +122,8 @@ class _WaveformSeekBarState extends State<WaveformSeekBar> {
                   isDragging: isDragging,
                   activeColor: widget.activeColor,
                   inactiveColor: widget.inactiveColor,
+                  thumbColor: widget.thumbColor ?? Colors.white,
+                  angularBars: widget.angularBars,
                 ),
               ),
             ),
@@ -134,6 +140,8 @@ class _WaveformPainter extends CustomPainter {
   final bool isDragging;
   final Color activeColor;
   final Color inactiveColor;
+  final Color thumbColor;
+  final bool angularBars;
 
   const _WaveformPainter({
     required this.heights,
@@ -141,6 +149,8 @@ class _WaveformPainter extends CustomPainter {
     required this.isDragging,
     required this.activeColor,
     required this.inactiveColor,
+    this.thumbColor = Colors.white,
+    this.angularBars = false,
   });
 
   @override
@@ -162,7 +172,7 @@ class _WaveformPainter extends CustomPainter {
       ..color = inactiveColor
       ..style = PaintingStyle.fill;
 
-    final radius = Radius.circular(barWidth / 2);
+    final radius = angularBars ? Radius.zero : Radius.circular(barWidth / 2);
 
     for (var i = 0; i < count; i++) {
       final cx = i * slotWidth + slotWidth / 2;
@@ -174,28 +184,29 @@ class _WaveformPainter extends CustomPainter {
       canvas.drawRRect(rect, cx <= progressX ? activePaint : inactivePaint);
     }
 
-    // Soft accent glow + clear vertical thumb pill at the current playhead/drag position.
+    // Soft accent halo + clear vertical playhead thumb (zero MaskFilter.blur cost)
     final thumbX = progressX.clamp(3.0, size.width - 3.0);
     final thumbHeight = isDragging ? 32.0 : 24.0;
     final thumbWidth = isDragging ? 4.8 : 3.4;
+    final thumbRadius = angularBars ? Radius.zero : const Radius.circular(4);
 
-    final glowPaint = Paint()
-      ..color = activeColor.withValues(alpha: isDragging ? 0.55 : 0.32)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5);
+    final haloPaint = Paint()
+      ..color = thumbColor.withValues(alpha: isDragging ? 0.34 : 0.22)
+      ..style = PaintingStyle.fill;
     canvas.drawRRect(
       RRect.fromRectAndRadius(
         Rect.fromCenter(
           center: Offset(thumbX, centerY),
-          width: thumbWidth + 4,
-          height: thumbHeight + 4,
+          width: thumbWidth + 6,
+          height: thumbHeight + 6,
         ),
-        const Radius.circular(6),
+        angularBars ? Radius.zero : const Radius.circular(6),
       ),
-      glowPaint,
+      haloPaint,
     );
 
     final thumbPaint = Paint()
-      ..color = Colors.white
+      ..color = thumbColor
       ..style = PaintingStyle.fill;
     canvas.drawRRect(
       RRect.fromRectAndRadius(
@@ -204,7 +215,7 @@ class _WaveformPainter extends CustomPainter {
           width: thumbWidth,
           height: thumbHeight,
         ),
-        const Radius.circular(4),
+        thumbRadius,
       ),
       thumbPaint,
     );
@@ -216,6 +227,8 @@ class _WaveformPainter extends CustomPainter {
         oldDelegate.isDragging != isDragging ||
         oldDelegate.activeColor != activeColor ||
         oldDelegate.inactiveColor != inactiveColor ||
+        oldDelegate.thumbColor != thumbColor ||
+        oldDelegate.angularBars != angularBars ||
         oldDelegate.heights != heights;
   }
 }

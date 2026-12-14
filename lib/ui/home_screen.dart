@@ -68,16 +68,23 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
                 const SizedBox(width: 9),
                 Expanded(
-                  child: Text(
-                    'THE FINAL MUSIC',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: t.monoFont(TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: t.textPrimary,
-                      letterSpacing: 1.2,
-                    )),
+                  flex: 5,
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        'THE FINAL MUSIC',
+                        maxLines: 1,
+                        style: t.monoFont(TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: t.textPrimary,
+                          letterSpacing: 1.1,
+                        )),
+                      ),
+                    ),
                   ),
                 ),
                 if (isDesktop)
@@ -92,10 +99,14 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 IconButton(
                   tooltip: 'Tu Wrapped (Estadísticas)',
+                  constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+                  padding: EdgeInsets.zero,
                   onPressed: () => openWrappedScreen(context, widget.audio.db),
-                  icon: Icon(Icons.auto_awesome_rounded, color: t.secondary, size: 20),
+                  icon: Icon(Icons.auto_awesome_rounded, color: t.secondary, size: 19),
                 ),
+                const SizedBox(width: 4),
                 Flexible(
+                  flex: 4,
                   fit: FlexFit.loose,
                   child: _buildThemeSelector(t),
                 ),
@@ -197,31 +208,43 @@ class _HomeScreenState extends State<HomeScreen> {
       color: t.surface,
       onSelected: widget.themeCtrl.setTheme,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-        decoration: BoxDecoration(
-          color: t.surface,
-          borderRadius: BorderRadius.circular(t.cardRadius),
-          border: Border.all(color: t.border),
-        ),
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+        decoration: t.shape != ThemeShape.rounded
+            ? ShapeDecoration(
+                color: t.surface,
+                shape: themedShapeBorder(
+                  t,
+                  cut: 7,
+                  side: BorderSide(color: t.border),
+                ),
+              )
+            : BoxDecoration(
+                color: t.surface,
+                borderRadius: BorderRadius.circular(t.cardRadius),
+                border: Border.all(color: t.border),
+              ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              width: 9,
-              height: 9,
+              width: 8,
+              height: 8,
               decoration: BoxDecoration(color: t.primary, shape: BoxShape.circle),
             ),
-            const SizedBox(width: 7),
+            const SizedBox(width: 6),
             Flexible(
-              child: Text(
-                t.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: t.bodyFont(TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: t.textPrimary,
-                )),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  t.name,
+                  maxLines: 1,
+                  style: t.bodyFont(TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: t.textPrimary,
+                  )),
+                ),
               ),
             ),
             const SizedBox(width: 4),
@@ -662,13 +685,14 @@ class _HomeScreenState extends State<HomeScreen> {
                       key: ValueKey(track.videoId),
                       children: [
                         Hero(
-                          tag: 'art_${track.videoId}',
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(t.cardRadius * 0.5),
+                          tag: 'cover_${track.videoId}',
+                          child: wrapThemeShape(
+                            t,
+                            cut: 7,
                             child: CachedNetworkImage(
                               imageUrl: track.thumbnailUrl,
-                              width: 40,
-                              height: 40,
+                              width: 42,
+                              height: 42,
                               memCacheWidth: 96,
                               memCacheHeight: 96,
                               fit: BoxFit.cover,

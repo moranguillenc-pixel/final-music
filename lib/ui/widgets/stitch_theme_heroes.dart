@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../services/audio_controller.dart';
 import '../../theme/app_themes.dart';
 import 'animated_eq_bars.dart';
+import 'batman_hud_widgets.dart';
 import 'tactile_interactive.dart';
 
 /// Bespoke Stitch-inspired Hero banners for Batman, Spider-Man, and Rogue X-Men.
@@ -25,7 +26,12 @@ class StitchThemeHero extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return switch (tokens.id) {
-      AppThemeId.batman => _buildBatmanHero(context),
+      AppThemeId.batman => BatmanHomeHero(
+          tokens: tokens,
+          audio: audio,
+          onPlayToggle: onPlayToggle,
+          onShuffle: onShuffle,
+        ),
       AppThemeId.rainbowSix => _buildTacticalCamHero(
           cam1Label: 'CAM-01 // CAVEIRA',
           cam2Label: 'CAM-02 // MIRA',
@@ -120,118 +126,6 @@ class StitchThemeHero extends StatelessWidget {
     return '${audio.allTracks.length} canciones sincronizadas';
   }
 
-  // ---------------------------------------------------------------------------
-  // BATMAN — Wayne Tech Visor (.bat-visor) + CAM-01/02/03 evidence strip
-  // ---------------------------------------------------------------------------
-  Widget _buildBatmanHero(BuildContext context) {
-    final t = tokens;
-    final imgs = t.galleryAssets;
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: t.surface,
-        borderRadius: BorderRadius.circular(t.cardRadius),
-        border: Border.all(color: t.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // CAM-01 Visor-clipped wide character showcase
-          ClipPath(
-            clipper: _BatVisorClipper(),
-            child: Container(
-              height: 220,
-              width: double.infinity,
-              decoration: BoxDecoration(
-                color: t.surfaceHigh,
-                border: Border(top: BorderSide(color: t.secondary, width: 2)),
-              ),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  Image.asset(
-                    imgs[0],
-                    fit: BoxFit.cover,
-                    alignment: const Alignment(0, -0.70),
-                    cacheWidth: 900,
-                  ),
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          t.bg.withValues(alpha: 0.15),
-                          t.bg.withValues(alpha: 0.72),
-                        ],
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    top: 8,
-                    left: 10,
-                    child: _tagPill(t, 'CAM-01 // GOTHAM', t.secondary),
-                  ),
-                  Positioned(
-                    top: 8,
-                    right: 10,
-                    child: Text(
-                      'SYS.ONLINE',
-                      style: t.monoFont(TextStyle(
-                        fontSize: 9.5,
-                        color: t.primary,
-                        letterSpacing: 1.2,
-                      )),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 8),
-          // CAM-02 & CAM-03 twin forensic frames
-          Row(
-            children: [
-              Expanded(
-                child: _batmanCamTile(t, imgs[1], 'CAM-02', t.primary),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: _batmanCamTile(t, imgs[2], 'CAM-03', t.secondary),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Text(
-            t.heroTag,
-            style: t.monoFont(TextStyle(
-              fontSize: 10.5,
-              fontWeight: FontWeight.w600,
-              color: t.secondary,
-              letterSpacing: 1.2,
-            )),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            t.heroTitle,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: t.headingFont(TextStyle(
-              fontSize: 32,
-              height: 1.05,
-              letterSpacing: 1.0,
-              color: t.textPrimary,
-            )),
-          ),
-          const SizedBox(height: 4),
-          _nowQueueRow(t),
-          const SizedBox(height: 12),
-          _actionButtonsRow(t, hardShadow: false),
-        ],
-      ),
-    );
-  }
-
   Widget _batmanCamTile(
     AppThemeTokens t,
     String asset,
@@ -286,6 +180,7 @@ class StitchThemeHero extends StatelessWidget {
       ),
     );
   }
+
 
   // ---------------------------------------------------------------------------
   // SPIDER-MAN — Daily Bugle Asymmetric Comic Panel + Solid Offset Shadows
@@ -1520,24 +1415,6 @@ class StitchThemeHero extends StatelessWidget {
   }
 }
 
-class _BatVisorClipper extends CustomClipper<Path> {
-  @override
-  Path getClip(Size size) {
-    final w = size.width;
-    final h = size.height;
-    return Path()
-      ..moveTo(0, 0)
-      ..lineTo(w, 0)
-      ..lineTo(w, h * 0.84)
-      ..lineTo(w * 0.92, h)
-      ..lineTo(w * 0.08, h)
-      ..lineTo(0, h * 0.84)
-      ..close();
-  }
-
-  @override
-  bool shouldReclip(covariant CustomClipper<Path> oldClipper) => false;
-}
 
 class _DiagonalSlashClipper extends CustomClipper<Path> {
   @override

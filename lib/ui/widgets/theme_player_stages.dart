@@ -8,6 +8,7 @@ import '../../models/track_item.dart';
 import '../../services/audio_controller.dart';
 import '../../theme/app_themes.dart';
 import 'animated_eq_bars.dart';
+import 'batman_hud_widgets.dart';
 import 'tactile_interactive.dart';
 
 /// Renders the visual centerpiece (cover + character-specific framing & title)
@@ -80,7 +81,12 @@ class ThemePlayerStage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return switch (tokens.id) {
-      AppThemeId.batman => _buildBatman(),
+      AppThemeId.batman => BatmanPlayerStage(
+          tokens: tokens,
+          audio: audio,
+          track: track,
+          enableHero: enableHero,
+        ),
       AppThemeId.spiderman => _buildSpiderman(),
       AppThemeId.blackCat => _buildBlackCat(),
       AppThemeId.floresMarchitas => _buildFloresMarchitas(),
@@ -102,148 +108,6 @@ class ThemePlayerStage extends StatelessWidget {
       AppThemeId.akane => _buildFarCry(),
       AppThemeId.waguri => _buildWonderWoman(),
     };
-  }
-
-  // 1. BATMAN — Split Batcomputer HUD: left tactical cover + right sonar telemetry card
-  Widget _buildBatman() {
-    final t = tokens;
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          t.stitchPlayerBadge ?? 'BATCOMPUTER // CASE #1939',
-          style: t.monoFont(TextStyle(
-            fontSize: 10,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 1.4,
-            color: t.primary,
-          )),
-        ),
-        const SizedBox(height: 12),
-        Flexible(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                flex: 6,
-                child: AspectRatio(
-                  aspectRatio: 1,
-                  child: Container(
-                    decoration: BoxDecoration(
-                      border: Border.all(color: t.primary.withValues(alpha: 0.7), width: 1.5),
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(2.5),
-                      child: _coverImage(width: double.infinity, height: double.infinity),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                flex: 4,
-                child: Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: t.surface.withValues(alpha: 0.85),
-                    borderRadius: BorderRadius.circular(4),
-                    border: Border.all(color: t.border),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            width: 6,
-                            height: 6,
-                            decoration: BoxDecoration(
-                              color: audio.isPlaying ? t.primary : t.textMuted,
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Expanded(
-                            child: Text(
-                              'SONAR HUD',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: t.monoFont(TextStyle(
-                                fontSize: 9,
-                                fontWeight: FontWeight.w700,
-                                color: t.primary,
-                              )),
-                            ),
-                          ),
-                        ],
-                      ),
-                      Center(
-                        child: CustomPaint(
-                          size: const Size(54, 54),
-                          painter: _SonarPainter(color: t.primary, active: audio.isPlaying),
-                        ),
-                      ),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            audio.activeCodec,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: t.monoFont(TextStyle(
-                              fontSize: 9.5,
-                              fontWeight: FontWeight.w700,
-                              color: t.textPrimary,
-                            )),
-                          ),
-                          Text(
-                            audio.normalizeLoudness ? 'NORM: ON' : 'NORM: OFF',
-                            style: t.monoFont(TextStyle(
-                              fontSize: 8.5,
-                              color: t.textMuted,
-                            )),
-                          ),
-                          Text(
-                            audio.eqEnabled ? 'EQ: ACTIVE' : 'EQ: FLAT',
-                            style: t.monoFont(TextStyle(
-                              fontSize: 8.5,
-                              color: audio.eqEnabled ? t.primary : t.textMuted,
-                            )),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
-        Text(
-          track?.title ?? 'Sin pista activa',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: t.headingFont(TextStyle(
-            fontSize: 22,
-            fontWeight: FontWeight.w800,
-            letterSpacing: 0.4,
-            color: t.textPrimary,
-          )),
-        ),
-        const SizedBox(height: 3),
-        Text(
-          track?.displayArtist ?? 'Elige una canción',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: t.monoFont(TextStyle(fontSize: 12, color: t.textMuted)),
-        ),
-        _errorBanner(),
-      ],
-    );
   }
 
   // 2. SPIDER-MAN — Tilted Daily Bugle comic splash + POW! badge + hard offset shadow
@@ -1527,36 +1391,6 @@ class _ReticleBracketsPainter extends CustomPainter {
       oldDelegate.color != color;
 }
 
-class _SonarPainter extends CustomPainter {
-  final Color color;
-  final bool active;
-  const _SonarPainter({required this.color, required this.active});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final c = Offset(size.width / 2, size.height / 2);
-    final r = size.width / 2;
-    final ring = Paint()
-      ..color = color.withValues(alpha: active ? 0.45 : 0.2)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.0;
-
-    canvas.drawCircle(c, r, ring);
-    canvas.drawCircle(c, r * 0.65, ring);
-    canvas.drawCircle(c, r * 0.32, ring);
-    canvas.drawLine(Offset(c.dx - r, c.dy), Offset(c.dx + r, c.dy), ring);
-    canvas.drawLine(Offset(c.dx, c.dy - r), Offset(c.dx, c.dy + r), ring);
-    canvas.drawCircle(
-      c,
-      3,
-      Paint()..color = active ? color : color.withValues(alpha: 0.4),
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _SonarPainter oldDelegate) =>
-      oldDelegate.color != color || oldDelegate.active != active;
-}
 
 class _KiRingPainter extends CustomPainter {
   final Color primary;

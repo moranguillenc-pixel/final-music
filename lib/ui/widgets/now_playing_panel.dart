@@ -180,13 +180,16 @@ class _NowPlayingPanelState extends State<NowPlayingPanel> {
     String? tooltip,
     bool active = false,
     required AppThemeTokens t,
-    double boxSize = 46,
+    double boxSize = 48,
   }) {
     final child = TactileInteractive(
       onTap: onTap,
-      pressedScale: 0.86,
+      pressedScale: t.motion.pressedScale,
+      duration: t.motion.duration,
+      curve: t.motion.curve,
       builder: (_, pressed, hovered) => AnimatedContainer(
-        duration: const Duration(milliseconds: 140),
+        duration: t.motion.duration,
+        curve: t.motion.curve,
         width: boxSize,
         height: boxSize,
         alignment: Alignment.center,
@@ -303,6 +306,8 @@ class _NowPlayingPanelState extends State<NowPlayingPanel> {
               duration: audio.duration,
               activeColor: t.primary,
               inactiveColor: t.textMuted.withValues(alpha: 0.28),
+              thumbColor: t.id == AppThemeId.batman ? t.secondary : Colors.white,
+              angularBars: t.shape == ThemeShape.chamfer || t.shape == ThemeShape.torn,
               onSeek: (d) {
                 audio.seek(d);
                 _scheduleWavesAutoHide();
