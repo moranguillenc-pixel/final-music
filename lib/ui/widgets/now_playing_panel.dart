@@ -345,11 +345,25 @@ class _NowPlayingPanelState extends State<NowPlayingPanel> {
       children: [
         _tactileIconControl(
           t: t,
-          icon: Icons.shuffle_rounded,
+          icon: audio.isCurrentQueueLocked
+              ? Icons.lock_rounded
+              : Icons.shuffle_rounded,
           size: 22,
-          color: t.textMuted,
-          tooltip: 'Mezclar cola',
+          color: audio.isCurrentQueueLocked ? t.primary : t.textMuted,
+          active: audio.isCurrentQueueLocked,
+          tooltip: audio.isCurrentQueueLocked
+              ? 'Cola de "Yo" bloqueada (desbloquea en Cola)'
+              : 'Mezclar cola',
           onTap: () {
+            if (audio.isCurrentQueueLocked) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  duration: Duration(seconds: 2),
+                  content: Text('🔒 Cola bloqueada — desbloquea en la pestaña Cola para mezclar'),
+                ),
+              );
+              return;
+            }
             audio.shuffleQueue();
             _scheduleWavesAutoHide();
           },

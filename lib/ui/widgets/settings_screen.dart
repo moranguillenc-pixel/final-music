@@ -37,6 +37,15 @@ class SettingsScreen extends StatelessWidget {
         AppThemeId.wonderWoman => 'THEMYSCIRA • AJUSTES',
         AppThemeId.goku => 'SCOUTER // SISTEMA',
         AppThemeId.farCry5 => 'MANUAL DE RADIO FM',
+        AppThemeId.marin => 'COSPLAY STUDIO OS',
+        AppThemeId.zoey => 'HUNTR/X // CONSOLE',
+        AppThemeId.nick => 'SAFE ROOM // CONFIG',
+        AppThemeId.alya => 'CONSEJO ESTUDIANTIL',
+        AppThemeId.patrickJane => 'CBI // CONFIGURACIÓN',
+        AppThemeId.haimiya => 'ENFERMERÍA • AJUSTES',
+        AppThemeId.shinHaein => 'LAST TRAIN // AUDIO',
+        AppThemeId.akane => 'CAFÉ FAMILIA • AJUSTES',
+        AppThemeId.waguri => 'Patisserie • Ajustes',
       };
 
   @override

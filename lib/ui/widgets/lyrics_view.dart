@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
 import '../../services/audio_controller.dart';
+import '../../services/lyrics_service.dart';
 import '../../theme/app_themes.dart';
 
 class LyricsView extends StatefulWidget {
@@ -155,20 +156,58 @@ class _LyricsViewState extends State<LyricsView> {
               padding: const EdgeInsets.fromLTRB(8, 2, 8, 4),
               child: Row(
                 children: [
-                  Expanded(
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: isSynced
+                          ? t.primary.withValues(alpha: 0.16)
+                          : t.surface.withValues(alpha: 0.7),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: isSynced
+                            ? t.primary.withValues(alpha: 0.65)
+                            : t.border,
+                      ),
+                    ),
                     child: Text(
-                      isSynced ? 'LETRAS SINCRONIZADAS' : 'LETRAS (SOLO TEXTO)',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      isSynced ? 'SYNC [mm:ss]' : 'SOLO TEXTO',
                       style: t.monoFont(TextStyle(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w600,
-                        color: t.textMuted,
-                        letterSpacing: 1.0,
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.w700,
+                        color: isSynced ? t.primary : t.textMuted,
+                        letterSpacing: 0.7,
                       )),
                     ),
                   ),
-                  const SizedBox(width: 8),
+                  const Spacer(),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () => _showManualLyricsPicker(context, t, audio),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: t.surface.withValues(alpha: 0.8),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: t.border),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.manage_search_rounded, size: 14, color: t.secondary),
+                          const SizedBox(width: 4),
+                          Text(
+                            'Elegir',
+                            style: t.bodyFont(TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: t.textPrimary,
+                            )),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
                   Tooltip(
                     message: 'Rebuscar letra (limpiar caché)',
                     child: InkWell(
@@ -190,8 +229,8 @@ class _LyricsViewState extends State<LyricsView> {
                   FilterChip(
                     visualDensity: VisualDensity.compact,
                     materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 0),
-                    labelPadding: const EdgeInsets.symmetric(horizontal: 4),
+                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 0),
+                    labelPadding: const EdgeInsets.symmetric(horizontal: 3),
                     selected: audio.showSpanishTranslation,
                     onSelected: (_) => audio.toggleSpanishTranslation(),
                     selectedColor: t.primary.withValues(alpha: 0.2),
@@ -204,7 +243,7 @@ class _LyricsViewState extends State<LyricsView> {
                       children: [
                         if (audio.isTranslatingLyrics)
                           Padding(
-                            padding: const EdgeInsets.only(right: 5),
+                            padding: const EdgeInsets.only(right: 4),
                             child: SizedBox(
                               width: 11,
                               height: 11,
@@ -222,11 +261,12 @@ class _LyricsViewState extends State<LyricsView> {
                                 ? t.primary
                                 : t.textMuted,
                           ),
-                        const SizedBox(width: 5),
+                        const SizedBox(width: 4),
                         Text(
-                          'Traducir al Español',
-                          style: t.bodyFont(TextStyle(
-                            fontSize: 11,
+                          'ES',
+                          style: t.monoFont(TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
                             color: audio.showSpanishTranslation
                                 ? t.primary
                                 : t.textPrimary,
@@ -553,6 +593,207 @@ class _LyricsViewState extends State<LyricsView> {
       decoration: deco,
       child: content,
     );
+  }
+
+  Future<void> _showManualLyricsPicker(
+    BuildContext context,
+    AppThemeTokens t,
+    AudioController audio,
+  ) async {
+    final track = audio.currentTrack;
+    if (track == null) return;
+    final queryCtrl = TextEditingController(
+      text: '${LyricsService.sanitizeMetadata(track.title, track.artist).title} '
+              '${LyricsService.sanitizeMetadata(track.title, track.artist).artist}'
+          .trim(),
+    );
+    var loading = true;
+    var candidates = <LyricsCandidate>[];
+
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: t.surface,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) {
+        var initialized = false;
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            Future<void> runSearch([String? q]) async {
+              setSheetState(() => loading = true);
+              final res = await audio.searchManualLyricsCandidates(customQuery: q);
+              if (ctx.mounted) {
+                setSheetState(() {
+                  candidates = res;
+                  loading = false;
+                });
+              }
+            }
+
+            if (!initialized) {
+              initialized = true;
+              runSearch();
+            }
+
+            return DraggableScrollableSheet(
+              initialChildSize: 0.72,
+              minChildSize: 0.45,
+              maxChildSize: 0.92,
+              expand: false,
+              builder: (_, scrollCtrl) => SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 38,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: t.border,
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        'Elegir letra (LRCLIB)',
+                        style: t.headingFont(TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                          color: t.textPrimary,
+                        )),
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: queryCtrl,
+                              textInputAction: TextInputAction.search,
+                              onSubmitted: (v) => runSearch(v),
+                              style: t.bodyFont(TextStyle(fontSize: 13, color: t.textPrimary)),
+                              decoration: InputDecoration(
+                                hintText: 'Buscar canción o artista...',
+                                hintStyle: t.bodyFont(TextStyle(fontSize: 13, color: t.textMuted)),
+                                isDense: true,
+                                filled: true,
+                                fillColor: t.surfaceLow,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 10,
+                                ),
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                  borderSide: BorderSide(color: t.border),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          FilledButton(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: t.primary,
+                              foregroundColor: t.bg,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 11,
+                              ),
+                            ),
+                            onPressed: () => runSearch(queryCtrl.text),
+                            child: const Text('Buscar'),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Expanded(
+                        child: loading
+                            ? Center(child: CircularProgressIndicator(color: t.primary))
+                            : candidates.isEmpty
+                                ? Center(
+                                    child: Text(
+                                      'Sin resultados en LRCLIB. Prueba quitando palabras del título.',
+                                      textAlign: TextAlign.center,
+                                      style: t.bodyFont(
+                                        TextStyle(color: t.textMuted, fontSize: 13),
+                                      ),
+                                    ),
+                                  )
+                                : ListView.separated(
+                                    controller: scrollCtrl,
+                                    itemCount: candidates.length,
+                                    separatorBuilder: (_, __) =>
+                                        Divider(height: 1, color: t.border),
+                                    itemBuilder: (_, idx) {
+                                      final c = candidates[idx];
+                                      return ListTile(
+                                        contentPadding: const EdgeInsets.symmetric(
+                                          horizontal: 4,
+                                          vertical: 2,
+                                        ),
+                                        onTap: () async {
+                                          Navigator.pop(ctx);
+                                          await audio.selectManualLyricsCandidate(c);
+                                        },
+                                        title: Text(
+                                          c.trackName,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: t.bodyFont(TextStyle(
+                                            fontSize: 13.5,
+                                            fontWeight: FontWeight.w600,
+                                            color: t.textPrimary,
+                                          )),
+                                        ),
+                                        subtitle: Text(
+                                          '${c.artistName} • ${c.formattedDuration}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: t.monoFont(TextStyle(
+                                            fontSize: 11,
+                                            color: t.textMuted,
+                                          )),
+                                        ),
+                                        trailing: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                            vertical: 3,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: c.hasSynced
+                                                ? t.primary.withValues(alpha: 0.18)
+                                                : t.surfaceLow,
+                                            borderRadius: BorderRadius.circular(8),
+                                            border: Border.all(
+                                              color: c.hasSynced ? t.primary : t.border,
+                                            ),
+                                          ),
+                                          child: Text(
+                                            c.hasSynced ? 'SYNC' : 'TEXTO',
+                                            style: t.monoFont(TextStyle(
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w700,
+                                              color: c.hasSynced ? t.primary : t.textMuted,
+                                            )),
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                  ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+    queryCtrl.dispose();
   }
 
   Widget _offsetChip({

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../models/track_item.dart';
 import '../../services/audio_controller.dart';
 import '../../services/database_service.dart';
+import '../../services/track_filter_service.dart';
 import '../../theme/app_themes.dart';
 import '../screens/search_add_screen.dart';
 
@@ -175,6 +176,65 @@ Future<void> showTrackOptionsSheet(
                         }
                       },
                     ),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(Icons.category_outlined, color: t.secondary),
+                      title: Text(
+                        'Género: ${TrackFilterService.inferGenre(liveTrack, customGenres: audio.customGenres)}',
+                        style: t.bodyFont(TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: t.textPrimary,
+                        )),
+                      ),
+                      subtitle: Text(
+                        audio.customGenres.containsKey(liveTrack.videoId)
+                            ? 'Asignado manualmente • tocar para cambiar'
+                            : 'Detectado automáticamente • tocar para corregir',
+                        style: t.bodyFont(TextStyle(fontSize: 11.5, color: t.textMuted)),
+                      ),
+                      onTap: () async {
+                        final picked = await showDialog<String>(
+                          context: ctx,
+                          builder: (dCtx) => SimpleDialog(
+                            backgroundColor: t.surface,
+                            title: Text(
+                              'Elegir género',
+                              style: t.headingFont(TextStyle(
+                                color: t.textPrimary,
+                                fontSize: 17,
+                              )),
+                            ),
+                            children: [
+                              for (final g in TrackFilterService.allGenres)
+                                SimpleDialogOption(
+                                  onPressed: () => Navigator.pop(dCtx, g),
+                                  child: Text(
+                                    g,
+                                    style: t.bodyFont(TextStyle(
+                                      color: TrackFilterService.inferGenre(
+                                                liveTrack,
+                                                customGenres: audio.customGenres,
+                                              ) ==
+                                              g
+                                          ? t.primary
+                                          : t.textPrimary,
+                                      fontWeight: FontWeight.w600,
+                                    )),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        );
+                        if (picked != null) {
+                          await audio.setTrackGenre(liveTrack.videoId, picked);
+                          setSheetState(() {});
+                          messenger.showSnackBar(
+                            SnackBar(content: Text('Género actualizado a "$picked"')),
+                          );
+                        }
+                      },
+                    ),
                     if (isEditable) ...[
                       ListTile(
                         contentPadding: EdgeInsets.zero,
@@ -206,6 +266,8 @@ Future<void> showTrackOptionsSheet(
                             ),
                           );
                           if (replacement == null) return;
+                          final oldQueueIdx = audio.queue
+                              .indexWhere((e) => e.videoId == liveTrack.videoId);
                           final rm = await audio.removeTrackFromYouTubePlaylist(liveTrack);
                           if (!rm.removed) {
                             messenger.showSnackBar(
@@ -220,6 +282,7 @@ Future<void> showTrackOptionsSheet(
                           final add = await audio.addTrackToYouTubePlaylist(
                             replacement,
                             playlistId: DatabaseService.defaultPlaylistId,
+                            preferredQueueIndex: oldQueueIdx >= 0 ? oldQueueIdx : null,
                           );
                           final msg = add.added
                               ? 'Reemplazada por "${replacement.title}" en "Yo"'

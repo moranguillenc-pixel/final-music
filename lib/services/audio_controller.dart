@@ -83,6 +83,26 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
   // Offline download progress
   final Set<String> downloadingIds = {};
 
+  // Playlist filter metadata (manual genre overrides + synced lyrics index)
+  Map<String, String> customGenres = {};
+  Set<String> syncedLyricsIds = {};
+
+  // Queue lock ("Yo" full-round lock) + frozen checkpoint when listening to another playlist
+  bool yoQueueLocked = false;
+  bool isPlayingYoQueue = true;
+  List<String> _frozenYoQueueIds = [];
+  String? _frozenYoVideoId;
+  int _frozenYoPositionMs = 0;
+
+  bool get isCurrentQueueLocked => isPlayingYoQueue && yoQueueLocked;
+  bool get hasFrozenYoCheckpoint => !isPlayingYoQueue && _frozenYoQueueIds.isNotEmpty;
+  int get frozenYoRemainingCount {
+    if (_frozenYoQueueIds.isEmpty) return 0;
+    if (_frozenYoVideoId == null) return _frozenYoQueueIds.length;
+    final idx = _frozenYoQueueIds.indexOf(_frozenYoVideoId!);
+    return idx >= 0 ? (_frozenYoQueueIds.length - idx) : _frozenYoQueueIds.length;
+  }
+
   static const int _maxAutoReconnects = 2;
   static const Duration _bufferingWatchdogTimeout = Duration(seconds: 14);
 
@@ -522,6 +542,10 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
       }
       _expectingPlayback = false;
       _cancelBufferingWatchdog();
+      // Auto-unlock "Yo" queue once the very last song finishes cleanly!
+      if (isCurrentQueueLocked && queue.isNotEmpty && currentIndex >= queue.length - 1) {
+        unawaited(setYoQueueLocked(false));
+      }
       next();
     }));
     _subs.add(engine.errorStream.listen((err) {
@@ -636,8 +660,15 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Reloads playlists, tracks, and Wrapped stats immediately after importing a `.db` backup.
   Future<void> reloadLibraryAfterRestore() async {
+    final prefs = await SharedPreferences.getInstance();
     playlists = await db.loadPlaylists();
     allTracks = await db.loadTracks(activePlaylistId);
+    customGenres = await db.loadCustomGenres();
+    syncedLyricsIds = await db.loadSyncedLyricsVideoIds();
+    yoQueueLocked = prefs.getBool('yo_queue_locked') ?? false;
+    _frozenYoQueueIds = prefs.getStringList('frozen_yo_queue_ids') ?? [];
+    _frozenYoVideoId = prefs.getString('frozen_yo_video_id');
+    _frozenYoPositionMs = prefs.getInt('frozen_yo_position_ms') ?? 0;
     _rebuildDisplayTracks(reshuffle: false);
     queue = List.of(displayTracks);
     await refreshHomeStats();
@@ -818,6 +849,12 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
 
     playlists = await db.loadPlaylists();
     allTracks = await db.loadTracks(activePlaylistId);
+    customGenres = await db.loadCustomGenres();
+    syncedLyricsIds = await db.loadSyncedLyricsVideoIds();
+    yoQueueLocked = prefs.getBool('yo_queue_locked') ?? false;
+    _frozenYoQueueIds = prefs.getStringList('frozen_yo_queue_ids') ?? [];
+    _frozenYoVideoId = prefs.getString('frozen_yo_video_id');
+    _frozenYoPositionMs = prefs.getInt('frozen_yo_position_ms') ?? 0;
     final savedSort = prefs.getInt('sort_mode') ?? SortMode.oldest.index;
     sortMode = SortMode.values[savedSort.clamp(0, SortMode.values.length - 1)];
 
@@ -931,25 +968,107 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  Future<void> setYoQueueLocked(bool locked) async {
+    if (yoQueueLocked == locked) return;
+    yoQueueLocked = locked;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('yo_queue_locked', locked);
+  }
+
+  Future<void> _freezeYoCheckpoint() async {
+    if (!isPlayingYoQueue || queue.isEmpty) return;
+    _frozenYoQueueIds = queue.map((t) => t.videoId).toList();
+    _frozenYoVideoId = currentTrack?.videoId;
+    _frozenYoPositionMs = _effectivePosition.inMilliseconds;
+    isPlayingYoQueue = false;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList('frozen_yo_queue_ids', _frozenYoQueueIds);
+    if (_frozenYoVideoId != null) {
+      await prefs.setString('frozen_yo_video_id', _frozenYoVideoId!);
+    }
+    await prefs.setInt('frozen_yo_position_ms', _frozenYoPositionMs);
+    notifyListeners();
+  }
+
+  /// Restores the frozen "Yo" playlist queue, track, and position exactly
+  /// where the user left off before switching to another playlist (e.g. Villancicos).
+  Future<void> resumeYoQueue({bool autoPlay = true}) async {
+    activePlaylistId = DatabaseService.defaultPlaylistId;
+    allTracks = await db.loadTracks(DatabaseService.defaultPlaylistId);
+    final byId = {for (final t in allTracks) t.videoId: t};
+    final restored = <TrackItem>[];
+    for (final id in _frozenYoQueueIds) {
+      final item = byId.remove(id);
+      if (item != null) restored.add(item);
+    }
+    // Any new tracks added while listening to another playlist go to the end
+    restored.addAll(byId.values);
+    if (restored.isEmpty) {
+      _rebuildDisplayTracks(reshuffle: false);
+      queue = List.of(displayTracks);
+    } else {
+      displayTracks = restored;
+      queue = List.of(restored);
+    }
+
+    var targetIdx = 0;
+    if (_frozenYoVideoId != null) {
+      final idx = queue.indexWhere((t) => t.videoId == _frozenYoVideoId);
+      if (idx >= 0) targetIdx = idx;
+    }
+    final restorePosMs = _frozenYoPositionMs;
+    _frozenYoQueueIds = [];
+    _frozenYoVideoId = null;
+    _frozenYoPositionMs = 0;
+    isPlayingYoQueue = true;
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('frozen_yo_queue_ids');
+    await prefs.remove('frozen_yo_video_id');
+    await prefs.remove('frozen_yo_position_ms');
+    unawaited(_saveLocalQueueIds());
+
+    if (queue.isNotEmpty) {
+      currentIndex = targetIdx;
+      _pendingRestorePosMs = restorePosMs;
+      if (autoPlay) {
+        await playAt(targetIdx);
+        if (restorePosMs > 1500) {
+          await Future.delayed(const Duration(milliseconds: 450));
+          await seek(Duration(milliseconds: restorePosMs));
+        }
+      } else {
+        notifyListeners();
+      }
+    } else {
+      notifyListeners();
+    }
+  }
+
   Future<void> setSortMode(SortMode mode) async {
     sortMode = mode;
     _rebuildDisplayTracks(reshuffle: mode == SortMode.shuffled);
-    final current = currentTrack;
-    if (current != null) {
-      final rest = displayTracks.where((t) => t.videoId != current.videoId).toList();
-      queue = [current, ...rest];
-      currentIndex = 0;
-    } else {
-      queue = List.of(displayTracks);
+    // When "Yo" queue is locked, allow sorting the visible list without scrambling the active queue!
+    if (!isCurrentQueueLocked) {
+      final current = currentTrack;
+      if (current != null) {
+        final rest = displayTracks.where((t) => t.videoId != current.videoId).toList();
+        queue = [current, ...rest];
+        currentIndex = 0;
+      } else {
+        queue = List.of(displayTracks);
+      }
+      unawaited(_saveLocalPlaybackState());
+      unawaited(_saveLocalQueueIds());
+      unawaited(cloudSync.pushPlaylistOrder(
+        mode.name,
+        displayTracks.map((t) => t.videoId).toList(),
+      ));
     }
     notifyListeners();
-    unawaited(_saveLocalPlaybackState());
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt('sort_mode', mode.index);
-    unawaited(cloudSync.pushPlaylistOrder(
-      mode.name,
-      displayTracks.map((t) => t.videoId).toList(),
-    ));
   }
 
   void _rebuildDisplayTracks({bool reshuffle = false}) {
@@ -1171,7 +1290,62 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  Future<void> playFromList(List<TrackItem> sourceList, int index) async {
+  Future<void> playFromList(
+    List<TrackItem> sourceList,
+    int index, {
+    bool isExternalContext = false,
+  }) async {
+    final isExternal =
+        isExternalContext || activePlaylistId != DatabaseService.defaultPlaylistId;
+    if (isExternal) {
+      if (isPlayingYoQueue) {
+        await _freezeYoCheckpoint();
+      }
+      isPlayingYoQueue = false;
+      queue = List.of(sourceList);
+      await playAt(index);
+      return;
+    }
+
+    // Playing from "Yo"
+    if (hasFrozenYoCheckpoint) {
+      // Switching back from another playlist (e.g. Villancicos) into "Yo"
+      if (yoQueueLocked) {
+        await resumeYoQueue(autoPlay: false);
+        final targetId =
+            (index >= 0 && index < sourceList.length) ? sourceList[index].videoId : null;
+        if (targetId != null) {
+          final lockedIdx = queue.indexWhere((t) => t.videoId == targetId);
+          if (lockedIdx >= 0) {
+            await playAt(lockedIdx);
+            return;
+          }
+        }
+        await playAt(currentIndex.clamp(0, max(0, queue.length - 1)));
+        return;
+      } else {
+        // Not locked: discard old checkpoint and play fresh from "Yo"
+        _frozenYoQueueIds = [];
+        _frozenYoVideoId = null;
+        _frozenYoPositionMs = 0;
+        isPlayingYoQueue = true;
+      }
+    }
+
+    if (isCurrentQueueLocked) {
+      // Keep locked queue order 100% intact; just jump to the chosen track within it.
+      if (index >= 0 && index < sourceList.length) {
+        final targetId = sourceList[index].videoId;
+        final existingIdx = queue.indexWhere((t) => t.videoId == targetId);
+        if (existingIdx >= 0) {
+          await playAt(existingIdx);
+          return;
+        }
+      }
+      return;
+    }
+
+    isPlayingYoQueue = true;
     queue = List.of(sourceList);
     await playAt(index);
   }
@@ -1204,6 +1378,10 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
       if (fetched.tracks.isEmpty) {
         return (count: 0, error: 'La playlist está vacía o es privada');
       }
+      if (isPlayingYoQueue) {
+        await _freezeYoCheckpoint();
+      }
+      isPlayingYoQueue = false;
       queue = List.of(fetched.tracks);
       await playAt(0);
       return (count: fetched.tracks.length, error: null);
@@ -1390,9 +1568,11 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
     return engine.seek(target);
   }
 
-  /// Real shuffle of the visible playlist & queue (keeps currently playing track at index 0)
-  void shuffleQueue() {
-    if (allTracks.isEmpty) return;
+  /// Real shuffle of the visible playlist & queue (keeps currently playing track at index 0).
+  /// Returns `false` if blocked by the "Yo" queue lock.
+  bool shuffleQueue() {
+    if (isCurrentQueueLocked) return false;
+    if (allTracks.isEmpty) return false;
     sortMode = SortMode.shuffled;
     final rng = Random();
     final current = currentTrack;
@@ -1418,9 +1598,11 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
       SortMode.shuffled.name,
       displayTracks.map((t) => t.videoId).toList(),
     ));
+    return true;
   }
 
   void reorderQueue(int oldUpNextIndex, int newUpNextIndex) {
+    if (isCurrentQueueLocked) return;
     if (queue.length < 2) return;
     final base = currentIndex + 1;
     final oldIdx = base + oldUpNextIndex;
@@ -1537,10 +1719,61 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  Future<void> setTrackGenre(String videoId, String? genre) async {
+    if (genre == null || genre.trim().isEmpty) {
+      customGenres.remove(videoId);
+    } else {
+      customGenres[videoId] = genre.trim();
+    }
+    notifyListeners();
+    await db.setCustomGenre(videoId, genre);
+  }
+
   Future<void> reloadCurrentLyrics() async {
     final track = currentTrack;
     if (track == null) return;
     await _loadLyricsFor(track, forceRefresh: true);
+  }
+
+  Future<List<LyricsCandidate>> searchManualLyricsCandidates({String? customQuery}) async {
+    final track = currentTrack;
+    if (track == null) return const [];
+    final durSec = duration.inSeconds > 0 ? duration.inSeconds : track.durationSeconds;
+    return lyricsService.searchCandidates(
+      track,
+      actualDurationSec: durSec,
+      customQuery: customQuery,
+    );
+  }
+
+  Future<void> selectManualLyricsCandidate(LyricsCandidate candidate) async {
+    final track = currentTrack;
+    if (track == null) return;
+    isLoadingLyrics = true;
+    notifyListeners();
+    try {
+      var parsed = await lyricsService.applyManualCandidate(track, candidate);
+      if (currentTrack?.videoId != track.videoId) return;
+      if (parsed.any((l) => l.timestamp > Duration.zero)) {
+        syncedLyricsIds.add(track.videoId);
+      } else {
+        syncedLyricsIds.remove(track.videoId);
+      }
+      if (showSpanishTranslation && parsed.isNotEmpty) {
+        isTranslatingLyrics = true;
+        notifyListeners();
+        parsed = await lyricsService.translateToSpanish(track, parsed);
+      }
+      if (currentTrack?.videoId == track.videoId) {
+        lyrics = parsed;
+      }
+    } finally {
+      if (currentTrack?.videoId == track.videoId) {
+        isLoadingLyrics = false;
+        isTranslatingLyrics = false;
+        notifyListeners();
+      }
+    }
   }
 
   Future<void> adjustLyricsOffset(int deltaMs) async {
@@ -1654,6 +1887,15 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
           currentIndex = queue.length - 1;
         }
       }
+      if (playlistId == DatabaseService.defaultPlaylistId &&
+          _frozenYoQueueIds.contains(track.videoId)) {
+        _frozenYoQueueIds.removeWhere((id) => id == track.videoId);
+        if (_frozenYoVideoId == track.videoId) {
+          _frozenYoVideoId = _frozenYoQueueIds.isNotEmpty ? _frozenYoQueueIds.first : null;
+        }
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setStringList('frozen_yo_queue_ids', _frozenYoQueueIds);
+      }
       unawaited(_saveLocalQueueIds());
       notifyListeners();
     } catch (e) {
@@ -1699,6 +1941,7 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
       addTrackToYouTubePlaylist(
     TrackItem track, {
     String playlistId = DatabaseService.defaultPlaylistId,
+    int? preferredQueueIndex,
   }) async {
     // 1. Anti-duplicados local antes de modificar SQLite o llamar a YouTube.
     final existsInMemory = activePlaylistId == playlistId &&
@@ -1719,16 +1962,32 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
           displayTracks = [inserted, ...displayTracks];
         }
       }
-      if (!queue.any((t) => t.videoId == inserted.videoId)) {
-        final insertIdx =
-            (currentIndex >= 0 && currentIndex < queue.length)
-                ? currentIndex + 1
-                : 0;
-        queue = [
-          ...queue.sublist(0, insertIdx),
-          inserted,
-          ...queue.sublist(insertIdx),
-        ];
+      if (playlistId == DatabaseService.defaultPlaylistId && !isPlayingYoQueue) {
+        // User is listening to another playlist (e.g. Villancicos): append to the end of frozen "Yo" queue!
+        if (!_frozenYoQueueIds.contains(inserted.videoId)) {
+          if (preferredQueueIndex != null &&
+              preferredQueueIndex >= 0 &&
+              preferredQueueIndex <= _frozenYoQueueIds.length) {
+            _frozenYoQueueIds.insert(preferredQueueIndex, inserted.videoId);
+          } else {
+            _frozenYoQueueIds.add(inserted.videoId);
+          }
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setStringList('frozen_yo_queue_ids', _frozenYoQueueIds);
+        }
+      } else if (!queue.any((t) => t.videoId == inserted.videoId)) {
+        // New songs go to the END of the queue (unless replacing at a specific slot)
+        if (preferredQueueIndex != null &&
+            preferredQueueIndex >= 0 &&
+            preferredQueueIndex <= queue.length) {
+          queue = [
+            ...queue.sublist(0, preferredQueueIndex),
+            inserted,
+            ...queue.sublist(preferredQueueIndex),
+          ];
+        } else {
+          queue = [...queue, inserted];
+        }
       }
       unawaited(_saveLocalQueueIds());
       unawaited(cloudSync.pushPlaylistOrder(

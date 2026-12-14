@@ -92,6 +92,15 @@ class ThemePlayerStage extends StatelessWidget {
       AppThemeId.rainbowSix => _buildRainbowSix(),
       AppThemeId.catwoman => _buildCatwoman(),
       AppThemeId.wonderWoman => _buildWonderWoman(),
+      AppThemeId.marin => _buildSpiderman(),
+      AppThemeId.zoey => _buildGoku(),
+      AppThemeId.nick => _buildRainbowSix(),
+      AppThemeId.alya => _buildFloresMarchitas(),
+      AppThemeId.patrickJane => _buildAdaWong(),
+      AppThemeId.haimiya => _buildBlackCat(),
+      AppThemeId.shinHaein => _buildNightwing(),
+      AppThemeId.akane => _buildFarCry(),
+      AppThemeId.waguri => _buildWonderWoman(),
     };
   }
 
@@ -1261,6 +1270,7 @@ class ThemedPlayButton extends StatelessWidget {
         switch (t.id) {
           case AppThemeId.batman:
           case AppThemeId.rainbowSix:
+          case AppThemeId.nick:
             // Octagonal tactical button
             return ClipPath(
               clipper: _DiamondBevelClipper(cut: 0.24),
@@ -1274,6 +1284,7 @@ class ThemedPlayButton extends StatelessWidget {
             );
           case AppThemeId.spiderman:
           case AppThemeId.rogue:
+          case AppThemeId.marin:
             // Comic rectangular button with hard offset shadow
             return Container(
               width: 78,
@@ -1294,6 +1305,7 @@ class ThemedPlayButton extends StatelessWidget {
               child: inner,
             );
           case AppThemeId.blackCat:
+          case AppThemeId.haimiya:
             // Sharp 0px noir square
             return Container(
               width: 64,
@@ -1306,6 +1318,7 @@ class ThemedPlayButton extends StatelessWidget {
               child: inner,
             );
           case AppThemeId.floresMarchitas:
+          case AppThemeId.alya:
             // Soft outlined botanical circle
             return Container(
               width: 68,
@@ -1345,6 +1358,9 @@ class ThemedPlayButton extends StatelessWidget {
           case AppThemeId.nightwing:
           case AppThemeId.adaWong:
           case AppThemeId.farCry5:
+          case AppThemeId.patrickJane:
+          case AppThemeId.shinHaein:
+          case AppThemeId.akane:
             // Rounded tactical rectangle
             return Container(
               width: 76,
@@ -1364,6 +1380,8 @@ class ThemedPlayButton extends StatelessWidget {
             );
           case AppThemeId.goku:
           case AppThemeId.wonderWoman:
+          case AppThemeId.zoey:
+          case AppThemeId.waguri:
             // Radiant circle with outer accent ring
             return Container(
               width: 68,

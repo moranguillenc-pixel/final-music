@@ -22,6 +22,32 @@ class SanitizedMeta {
   });
 }
 
+class LyricsCandidate {
+  final String trackName;
+  final String artistName;
+  final int durationSec;
+  final String syncedLyrics;
+  final String plainLyrics;
+
+  const LyricsCandidate({
+    required this.trackName,
+    required this.artistName,
+    required this.durationSec,
+    required this.syncedLyrics,
+    required this.plainLyrics,
+  });
+
+  bool get hasSynced => syncedLyrics.isNotEmpty;
+  String get bestRaw => hasSynced ? syncedLyrics : plainLyrics;
+
+  String get formattedDuration {
+    if (durationSec <= 0) return '--:--';
+    final m = durationSec ~/ 60;
+    final s = durationSec % 60;
+    return '$m:${s.toString().padLeft(2, '0')}';
+  }
+}
+
 class LyricsService {
   static const _userAgent =
       'TheFinalMusic/2.0 (https://github.com/moranguillenc-pixel/final-music)';
@@ -138,14 +164,14 @@ class LyricsService {
     return input
         .replaceAll(
           RegExp(
-            r'\((?:[^)]*(?:official|video|audio|lyrics?|letra|hd|4k|hq|visualizer|mv|m/v|remaster|live|version|spanish|español|cover|feat\.?|ft\.?)[^)]*)\)',
+            r'\((?:[^)]*(?:official|video|videoclip|audio|lyrics?|letra|hd|4k|hq|visualizer|mv|m/v|remaster|live|en\s*vivo|en\s*directo|estudio|acoustic|ac[uú]stico|version|versi[oó]n|spanish|español|cover|feat\.?|ft\.?)[^)]*)\)',
             caseSensitive: false,
           ),
           ' ',
         )
         .replaceAll(
           RegExp(
-            r'\[(?:[^\]]*(?:official|video|audio|lyrics?|letra|hd|4k|hq|mv|m/v|español|spanish|latino|full|cover)[^\]]*)\]',
+            r'\[(?:[^\]]*(?:official|video|videoclip|audio|lyrics?|letra|hd|4k|hq|mv|m/v|live|en\s*vivo|español|spanish|latino|full|cover)[^\]]*)\]',
             caseSensitive: false,
           ),
           ' ',
@@ -155,7 +181,7 @@ class LyricsService {
         .replaceAll(RegExp(r'•.*$|\|.*$|@\S+'), ' ')
         .replaceAll(
           RegExp(
-            r'\b(full size|official video|official music video|music video|m/v|lyric video|audio|hd|4k)\b',
+            r'\b(full size|official video|official music video|music video|m/v|lyric video|en vivo|en directo|videoclip|audio|hd|4k)\b',
             caseSensitive: false,
           ),
           ' ',
@@ -236,6 +262,7 @@ class LyricsService {
     ];
 
     // 2a. Exact /api/get when artist, title, and duration are available
+    String? plainGetFallback;
     if (durationSec > 0) {
       for (final (artist, title) in pairs) {
         try {
@@ -255,10 +282,12 @@ class LyricsService {
                 : 999;
             final synced = (m['syncedLyrics'] as String?)?.trim() ?? '';
             final plain = (m['plainLyrics'] as String?)?.trim() ?? '';
-            // Accept syncedLyrics within <= 8s (users can fine-tune via SYNC ±0.5s);
-            // otherwise fall back to plainLyrics.
+            // Accept syncedLyrics within <= 8s immediately.
             if (synced.isNotEmpty && durDiff <= 8) return synced;
-            if (plain.isNotEmpty) return plain;
+            // Hold plainLyrics as fallback so /api/search still gets a chance to find syncedLyrics!
+            if (plain.isNotEmpty && plainGetFallback == null) {
+              plainGetFallback = plain;
+            }
           }
         } catch (e) {
           debugPrint('[CARLITOS_LYRICS] lrclib /get error: $e');
@@ -298,7 +327,84 @@ class LyricsService {
         debugPrint('[CARLITOS_LYRICS] lrclib /search error: $e');
       }
     }
-    return null;
+    return plainGetFallback;
+  }
+
+  /// Searches LRCLIB candidates for manual selection ("Elegir letra"),
+  /// prioritizing synced [mm:ss] results and closest duration.
+  Future<List<LyricsCandidate>> searchCandidates(
+    TrackItem track, {
+    int? actualDurationSec,
+    String? customQuery,
+  }) async {
+    final meta = sanitizeMetadata(track.title, track.artist);
+    final targetDur = (actualDurationSec != null && actualDurationSec > 0)
+        ? actualDurationSec
+        : track.durationSeconds;
+    final cleanTitle = meta.splitTitle ?? meta.title;
+
+    final queries = <String>[
+      if (customQuery != null && customQuery.trim().isNotEmpty) customQuery.trim(),
+      if (meta.artist.isNotEmpty && cleanTitle.isNotEmpty) '${meta.artist} $cleanTitle',
+      if (cleanTitle.isNotEmpty) cleanTitle,
+    ].toSet();
+
+    final seenKeys = <String>{};
+    final out = <LyricsCandidate>[];
+
+    for (final q in queries) {
+      try {
+        final uri = Uri.https('lrclib.net', '/api/search', {'q': q});
+        final resp = await http
+            .get(uri, headers: const {'User-Agent': _userAgent})
+            .timeout(_httpTimeout);
+        if (resp.statusCode != 200) continue;
+        final results = jsonDecode(resp.body) as List<dynamic>;
+        for (final r in results) {
+          final m = r as Map<String, dynamic>;
+          final synced = (m['syncedLyrics'] as String?)?.trim() ?? '';
+          final plain = (m['plainLyrics'] as String?)?.trim() ?? '';
+          if (synced.isEmpty && plain.isEmpty) continue;
+          final tName = (m['trackName'] as String?)?.trim() ?? '';
+          final aName = (m['artistName'] as String?)?.trim() ?? '';
+          final dur = (m['duration'] as num?)?.round() ?? 0;
+          final key = '${tName.toLowerCase()}|${aName.toLowerCase()}|$dur|${synced.isNotEmpty}';
+          if (!seenKeys.add(key)) continue;
+          out.add(LyricsCandidate(
+            trackName: tName,
+            artistName: aName,
+            durationSec: dur,
+            syncedLyrics: synced,
+            plainLyrics: plain,
+          ));
+        }
+        if (out.length >= 12) break;
+      } catch (e) {
+        debugPrint('[CARLITOS_LYRICS] searchCandidates error: $e');
+      }
+    }
+
+    out.sort((a, b) {
+      if (a.hasSynced != b.hasSynced) return a.hasSynced ? -1 : 1;
+      if (targetDur > 0) {
+        final da = a.durationSec > 0 ? (a.durationSec - targetDur).abs() : 9999;
+        final db = b.durationSec > 0 ? (b.durationSec - targetDur).abs() : 9999;
+        return da.compareTo(db);
+      }
+      return 0;
+    });
+    return out.take(15).toList();
+  }
+
+  /// Saves a manually selected candidate into SQLite cache and parses it.
+  Future<List<LyricLine>> applyManualCandidate(
+    TrackItem track,
+    LyricsCandidate candidate,
+  ) async {
+    final raw = candidate.bestRaw;
+    _notFoundCache.remove(track.videoId);
+    await _db.saveLyricsCache(track.videoId, raw);
+    return _parseLrc(raw);
   }
 
   @visibleForTesting

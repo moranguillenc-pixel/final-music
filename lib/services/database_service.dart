@@ -23,7 +23,7 @@ class DatabaseService {
     final dbPath = p.join(dir.path, 'carlitos_music.db');
     _db = await openDatabase(
       dbPath,
-      version: 9,
+      version: 10,
       onCreate: (database, version) async {
         await database.execute('''
           CREATE TABLE tracks (
@@ -52,6 +52,7 @@ class DatabaseService {
         ''');
         await _createHistoryTable(database);
         await _createPlaylistsTable(database);
+        await _createTrackGenresTable(database);
       },
       onUpgrade: (database, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -135,10 +136,14 @@ class DatabaseService {
             debugPrint('[CARLITOS_DB] idx_history_unique migration note: $e');
           }
         }
+        if (oldVersion < 10) {
+          await _createTrackGenresTable(database);
+        }
       },
       onOpen: (database) async {
         try {
           await _createPlaylistsTable(database);
+          await _createTrackGenresTable(database);
           await database.execute(
             'CREATE INDEX IF NOT EXISTS idx_history_video ON listening_history (video_id)',
           );
@@ -252,6 +257,53 @@ class DatabaseService {
     } catch (e) {
       debugPrint('[CARLITOS_DB] _seedDefaultPlaylist failed: $e');
     }
+  }
+
+  Future<void> _createTrackGenresTable(Database database) async {
+    await database.execute('''
+      CREATE TABLE IF NOT EXISTS track_genres (
+        video_id TEXT PRIMARY KEY,
+        genre TEXT NOT NULL
+      )
+    ''');
+  }
+
+  Future<Map<String, String>> loadCustomGenres() async {
+    final d = await db;
+    final rows = await d.query('track_genres');
+    return {
+      for (final r in rows)
+        if ((r['video_id'] as String?) != null && (r['genre'] as String?) != null)
+          r['video_id'] as String: r['genre'] as String,
+    };
+  }
+
+  Future<void> setCustomGenre(String videoId, String? genre) async {
+    final d = await db;
+    if (genre == null || genre.trim().isEmpty) {
+      await d.delete('track_genres', where: 'video_id = ?', whereArgs: [videoId]);
+    } else {
+      await d.insert(
+        'track_genres',
+        {'video_id': videoId, 'genre': genre.trim()},
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    }
+  }
+
+  Future<Set<String>> loadSyncedLyricsVideoIds() async {
+    final d = await db;
+    final rows = await d.query('lyrics_cache', columns: ['video_id', 'lrc_raw']);
+    final lrcRe = RegExp(r'\[\d{2}:\d{2}\.\d{2,3}\]');
+    final out = <String>{};
+    for (final r in rows) {
+      final vid = r['video_id'] as String?;
+      final raw = r['lrc_raw'] as String? ?? '';
+      if (vid != null && lrcRe.hasMatch(raw)) {
+        out.add(vid);
+      }
+    }
+    return out;
   }
 
   Future<void> _createPlaylistsTable(Database database) async {

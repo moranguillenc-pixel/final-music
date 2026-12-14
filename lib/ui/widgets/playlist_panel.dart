@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../../models/track_item.dart';
 import '../../services/audio_controller.dart';
+import '../../services/track_filter_service.dart';
 import '../../theme/app_themes.dart';
 import '../screens/search_add_screen.dart';
 import 'track_options_sheet.dart';
@@ -22,7 +23,7 @@ class PlaylistPanel extends StatefulWidget {
 }
 
 class _PlaylistPanelState extends State<PlaylistPanel> {
-  String _query = '';
+  PlaylistFilterState _filter = const PlaylistFilterState();
   final _searchCtrl = TextEditingController();
 
   @override
@@ -36,13 +37,12 @@ class _PlaylistPanelState extends State<PlaylistPanel> {
     final t = AppThemeTokens.of(context);
     final audio = widget.audio;
     final tracks = audio.displayTracks;
-    final filtered = _query.isEmpty
-        ? tracks
-        : tracks
-            .where((tr) =>
-                tr.title.toLowerCase().contains(_query) ||
-                tr.artist.toLowerCase().contains(_query))
-            .toList();
+    final filtered = TrackFilterService.applyFilter(
+      tracks,
+      _filter,
+      customGenres: audio.customGenres,
+      syncedLyricsIds: audio.syncedLyricsIds,
+    );
 
     final defaultTitle = switch (t.id) {
       AppThemeId.batman => 'YO // ARCHIVE',
@@ -242,6 +242,49 @@ class _PlaylistPanelState extends State<PlaylistPanel> {
               ),
             ),
           ),
+          if (audio.hasFrozenYoCheckpoint && activePl.isEditable)
+            Container(
+              margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: t.primary.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(t.cardRadius),
+                border: Border.all(color: t.primary.withValues(alpha: 0.65)),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.bookmark_rounded, size: 17, color: t.primary),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Cola de "Yo" guardada (faltan ${audio.frozenYoRemainingCount})',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: t.bodyFont(TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: t.textPrimary,
+                      )),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: t.primary,
+                      foregroundColor: t.bg,
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    onPressed: () {
+                      audio.resumeYoQueue();
+                      widget.onTrackSelected?.call();
+                    },
+                    child: const Text('Reanudar', style: TextStyle(fontSize: 11.5)),
+                  ),
+                ],
+              ),
+            ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Row(
@@ -249,18 +292,22 @@ class _PlaylistPanelState extends State<PlaylistPanel> {
                 Expanded(
                   child: TextField(
                     controller: _searchCtrl,
-                    onChanged: (v) => setState(() => _query = v.trim().toLowerCase()),
+                    onChanged: (v) => setState(
+                      () => _filter = _filter.copyWith(query: v),
+                    ),
                     style: t.bodyFont(TextStyle(fontSize: 13, color: t.textPrimary)),
                     decoration: InputDecoration(
-                      hintText: 'Buscar en ${tracks.length} temas...',
+                      hintText: 'Título, cantante o ID...',
                       hintStyle: t.bodyFont(TextStyle(fontSize: 13, color: t.textMuted)),
                       prefixIcon: Icon(Icons.search_rounded, size: 18, color: t.textMuted),
-                      suffixIcon: _query.isNotEmpty
+                      suffixIcon: _filter.query.isNotEmpty
                           ? IconButton(
                               icon: Icon(Icons.close_rounded, size: 16, color: t.textMuted),
                               onPressed: () {
                                 _searchCtrl.clear();
-                                setState(() => _query = '');
+                                setState(
+                                  () => _filter = _filter.copyWith(query: ''),
+                                );
                               },
                             )
                           : null,
@@ -283,29 +330,167 @@ class _PlaylistPanelState extends State<PlaylistPanel> {
                     ),
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 6),
+                Tooltip(
+                  message: 'Filtrar por cantante, género, estado o duración',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(t.cardRadius),
+                    onTap: () => _showFilterSheet(context, t, audio, tracks),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: _filter.hasFacetFilters
+                            ? t.primary.withValues(alpha: 0.2)
+                            : t.surface,
+                        borderRadius: BorderRadius.circular(t.cardRadius),
+                        border: Border.all(
+                          color: _filter.hasFacetFilters ? t.primary : t.border,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.tune_rounded,
+                            size: 18,
+                            color: _filter.hasFacetFilters
+                                ? t.primary
+                                : t.textPrimary,
+                          ),
+                          if (_filter.activeFacetCount > 0) ...[
+                            const SizedBox(width: 4),
+                            Text(
+                              '${_filter.activeFacetCount}',
+                              style: t.monoFont(TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: t.primary,
+                              )),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
                 FilledButton.icon(
                   onPressed: () {
-                    audio.shuffleQueue();
+                    if (_filter.hasAnyFilter && filtered.isNotEmpty) {
+                      final copy = List<TrackItem>.of(filtered)..shuffle();
+                      audio.playFromList(copy, 0, isExternalContext: true);
+                      widget.onTrackSelected?.call();
+                      return;
+                    }
+                    if (!audio.shuffleQueue()) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          duration: Duration(seconds: 2),
+                          content: Text(
+                            '🔒 Cola de "Yo" bloqueada — desbloquea en Cola para mezclar',
+                          ),
+                        ),
+                      );
+                      return;
+                    }
                     widget.onTrackSelected?.call();
                   },
                   style: FilledButton.styleFrom(
-                    backgroundColor: t.primary,
-                    foregroundColor: t.bg,
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                    backgroundColor: audio.isCurrentQueueLocked && !_filter.hasAnyFilter
+                        ? t.surfaceHigh
+                        : t.primary,
+                    foregroundColor: audio.isCurrentQueueLocked && !_filter.hasAnyFilter
+                        ? t.textMuted
+                        : t.bg,
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(t.cardRadius),
                     ),
                   ),
-                  icon: const Icon(Icons.shuffle_rounded, size: 17),
+                  icon: Icon(
+                    audio.isCurrentQueueLocked && !_filter.hasAnyFilter
+                        ? Icons.lock_rounded
+                        : Icons.shuffle_rounded,
+                    size: 17,
+                  ),
                   label: Text(
-                    'Mezclar',
+                    audio.isCurrentQueueLocked && !_filter.hasAnyFilter
+                        ? 'Fija'
+                        : 'Mezclar',
                     style: t.bodyFont(const TextStyle(fontWeight: FontWeight.w700, fontSize: 12)),
                   ),
                 ),
               ],
             ),
           ),
+          if (_filter.hasAnyFilter) ...[
+            const SizedBox(height: 6),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: SizedBox(
+                height: 30,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  children: [
+                    Center(
+                      child: Text(
+                        '${filtered.length} de ${tracks.length}',
+                        style: t.monoFont(TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          color: t.primary,
+                        )),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    if (_filter.artist != null)
+                      _activeFilterPill(
+                        t,
+                        'Cantante: ${_filter.artist}',
+                        () => setState(() => _filter = _filter.copyWith(clearArtist: true)),
+                      ),
+                    if (_filter.genre != null)
+                      _activeFilterPill(
+                        t,
+                        _filter.genre!,
+                        () => setState(() => _filter = _filter.copyWith(clearGenre: true)),
+                      ),
+                    if (_filter.availability != AvailabilityFilter.all)
+                      _activeFilterPill(
+                        t,
+                        _filter.availability.label,
+                        () => setState(() =>
+                            _filter = _filter.copyWith(availability: AvailabilityFilter.all)),
+                      ),
+                    if (_filter.duration != DurationFilter.all)
+                      _activeFilterPill(
+                        t,
+                        _filter.duration.label,
+                        () => setState(() =>
+                            _filter = _filter.copyWith(duration: DurationFilter.all)),
+                      ),
+                    if (_filter.hasFacetFilters)
+                      TextButton(
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        onPressed: () => setState(() => _filter = _filter.clearFacets()),
+                        child: Text(
+                          'Limpiar',
+                          style: t.monoFont(TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            color: t.secondary,
+                          )),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ],
           const SizedBox(height: 8),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -658,6 +843,333 @@ class _PlaylistPanelState extends State<PlaylistPanel> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _activeFilterPill(
+    AppThemeTokens t,
+    String label,
+    VoidCallback onRemove,
+  ) {
+    return Container(
+      margin: const EdgeInsets.only(right: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: t.primary.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: t.primary.withValues(alpha: 0.6)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            label,
+            style: t.bodyFont(TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: t.primary,
+            )),
+          ),
+          const SizedBox(width: 4),
+          GestureDetector(
+            onTap: onRemove,
+            child: Icon(Icons.close_rounded, size: 14, color: t.primary),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _showFilterSheet(
+    BuildContext context,
+    AppThemeTokens t,
+    AudioController audio,
+    List<TrackItem> tracks,
+  ) async {
+    final artists = TrackFilterService.extractArtists(tracks);
+    final genreCounts = TrackFilterService.extractGenreCounts(
+      tracks,
+      customGenres: audio.customGenres,
+    );
+    var draft = _filter;
+    var artistQuery = '';
+
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: t.surface,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          final normAq = TrackFilterService.normalizeText(artistQuery);
+          final visibleArtists = normAq.isEmpty
+              ? artists.take(24).toList()
+              : artists
+                  .where((a) => TrackFilterService.normalizeText(a.name).contains(normAq))
+                  .take(30)
+                  .toList();
+          final previewCount = TrackFilterService.applyFilter(
+            tracks,
+            draft,
+            customGenres: audio.customGenres,
+            syncedLyricsIds: audio.syncedLyricsIds,
+          ).length;
+
+          return DraggableScrollableSheet(
+            initialChildSize: 0.78,
+            minChildSize: 0.5,
+            maxChildSize: 0.92,
+            expand: false,
+            builder: (_, scrollCtrl) => SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(18, 12, 18, 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 38,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: t.border,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'Filtrar Playlist',
+                          style: t.headingFont(TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                            color: t.textPrimary,
+                          )),
+                        ),
+                        if (draft.hasFacetFilters)
+                          TextButton(
+                            onPressed: () =>
+                                setSheetState(() => draft = draft.clearFacets()),
+                            child: Text(
+                              'Limpiar todo',
+                              style: TextStyle(color: t.secondary, fontSize: 12),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Expanded(
+                      child: ListView(
+                        controller: scrollCtrl,
+                        children: [
+                          Text(
+                            'GÉNERO (AUTO + EDITABLE)',
+                            style: t.monoFont(TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: t.textMuted,
+                              letterSpacing: 1.0,
+                            )),
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: TrackFilterService.allGenres.map((g) {
+                              final count = genreCounts[g] ?? 0;
+                              final selected = draft.genre == g;
+                              return ChoiceChip(
+                                visualDensity: VisualDensity.compact,
+                                selected: selected,
+                                selectedColor: t.primary.withValues(alpha: 0.22),
+                                backgroundColor: t.surfaceLow,
+                                side: BorderSide(
+                                  color: selected ? t.primary : t.border,
+                                ),
+                                label: Text(
+                                  '$g ($count)',
+                                  style: t.bodyFont(TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                                    color: selected ? t.primary : t.textPrimary,
+                                  )),
+                                ),
+                                onSelected: (_) => setSheetState(() {
+                                  draft = selected
+                                      ? draft.copyWith(clearGenre: true)
+                                      : draft.copyWith(genre: g);
+                                }),
+                              );
+                            }).toList(),
+                          ),
+                          const SizedBox(height: 16),
+                          Text(
+                            'ESTADO',
+                            style: t.monoFont(TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: t.textMuted,
+                              letterSpacing: 1.0,
+                            )),
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: AvailabilityFilter.values.map((av) {
+                              final selected = draft.availability == av;
+                              return ChoiceChip(
+                                visualDensity: VisualDensity.compact,
+                                selected: selected,
+                                selectedColor: t.primary.withValues(alpha: 0.22),
+                                backgroundColor: t.surfaceLow,
+                                side: BorderSide(
+                                  color: selected ? t.primary : t.border,
+                                ),
+                                label: Text(
+                                  av.label,
+                                  style: t.bodyFont(TextStyle(
+                                    fontSize: 11.5,
+                                    color: selected ? t.primary : t.textPrimary,
+                                  )),
+                                ),
+                                onSelected: (_) => setSheetState(
+                                  () => draft = draft.copyWith(availability: av),
+                                ),
+                              );
+                            }).toList(),
+                          ),
+                          const SizedBox(height: 16),
+                          Text(
+                            'DURACIÓN',
+                            style: t.monoFont(TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: t.textMuted,
+                              letterSpacing: 1.0,
+                            )),
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: DurationFilter.values.map((dur) {
+                              final selected = draft.duration == dur;
+                              return ChoiceChip(
+                                visualDensity: VisualDensity.compact,
+                                selected: selected,
+                                selectedColor: t.primary.withValues(alpha: 0.22),
+                                backgroundColor: t.surfaceLow,
+                                side: BorderSide(
+                                  color: selected ? t.primary : t.border,
+                                ),
+                                label: Text(
+                                  dur.label,
+                                  style: t.bodyFont(TextStyle(
+                                    fontSize: 11.5,
+                                    color: selected ? t.primary : t.textPrimary,
+                                  )),
+                                ),
+                                onSelected: (_) => setSheetState(
+                                  () => draft = draft.copyWith(duration: dur),
+                                ),
+                              );
+                            }).toList(),
+                          ),
+                          const SizedBox(height: 16),
+                          Text(
+                            'CANTANTE / ARTISTA (${artists.length})',
+                            style: t.monoFont(TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: t.textMuted,
+                              letterSpacing: 1.0,
+                            )),
+                          ),
+                          const SizedBox(height: 8),
+                          TextField(
+                            onChanged: (v) => setSheetState(() => artistQuery = v),
+                            style: t.bodyFont(TextStyle(fontSize: 12.5, color: t.textPrimary)),
+                            decoration: InputDecoration(
+                              hintText: 'Buscar cantante (ej. Grupo 5, Marisol, ROSÉ)...',
+                              hintStyle: t.bodyFont(TextStyle(fontSize: 12, color: t.textMuted)),
+                              prefixIcon: Icon(Icons.person_search_rounded, size: 17, color: t.textMuted),
+                              isDense: true,
+                              filled: true,
+                              fillColor: t.surfaceLow,
+                              contentPadding: const EdgeInsets.symmetric(vertical: 9),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(10),
+                                borderSide: BorderSide(color: t.border),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: visibleArtists.map((a) {
+                              final selected = draft.artist == a.name;
+                              return ChoiceChip(
+                                visualDensity: VisualDensity.compact,
+                                selected: selected,
+                                selectedColor: t.primary.withValues(alpha: 0.22),
+                                backgroundColor: t.surfaceLow,
+                                side: BorderSide(
+                                  color: selected ? t.primary : t.border,
+                                ),
+                                label: Text(
+                                  '${a.name} (${a.count})',
+                                  style: t.bodyFont(TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                                    color: selected ? t.primary : t.textPrimary,
+                                  )),
+                                ),
+                                onSelected: (_) => setSheetState(() {
+                                  draft = selected
+                                      ? draft.copyWith(clearArtist: true)
+                                      : draft.copyWith(artist: a.name);
+                                }),
+                              );
+                            }).toList(),
+                          ),
+                          const SizedBox(height: 14),
+                        ],
+                      ),
+                    ),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: t.primary,
+                          foregroundColor: t.bg,
+                          padding: const EdgeInsets.symmetric(vertical: 13),
+                        ),
+                        onPressed: () {
+                          setState(() => _filter = draft);
+                          Navigator.pop(ctx);
+                        },
+                        child: Text(
+                          'Ver $previewCount canciones',
+                          style: t.bodyFont(const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13.5,
+                          )),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
       ),
     );
   }

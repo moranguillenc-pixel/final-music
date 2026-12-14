@@ -69,6 +69,47 @@ class StitchThemeHero extends StatelessWidget {
         ),
       AppThemeId.wonderWoman => _buildImperialGalleryHero(),
       AppThemeId.farCry5 => _buildPostcardSagaHero(),
+      AppThemeId.marin => _buildEditorialGalleryHero(
+          slot1Tag: 'GYARU 01',
+          slot2Tag: 'COSPLAY 02',
+          slot3Tag: 'STUDIO 03',
+          displayTitle: 'MARIN\nKITAGAWA',
+          diamondSlot1: false,
+          align1: const Alignment(0, -0.55),
+          align2: const Alignment(0, -0.60),
+          align3: const Alignment(0, -0.55),
+        ),
+      AppThemeId.zoey => _buildDiagonalEnergyHero(
+          label1: 'HUNTR/X',
+          label2: 'SHIN-KAL // 02',
+          label3: 'ZOEY // 03',
+          showGlow: true,
+        ),
+      AppThemeId.nick => _buildTacticalCamHero(
+          cam1Label: 'SAFE // NICK',
+          cam2Label: 'CAM-02 // L4D2',
+          cam3Label: 'GAMBLER // 03',
+        ),
+      AppThemeId.alya => _buildPetalHerbariumHero(),
+      AppThemeId.patrickJane => _buildEditorialGalleryHero(
+          slot1Tag: 'CBI // 01',
+          slot2Tag: 'RED JOHN 02',
+          slot3Tag: 'CASE #03',
+          displayTitle: 'PATRICK\nJANE',
+          diamondSlot1: true,
+          align1: const Alignment(0, -0.65),
+          align2: const Alignment(0, -0.55),
+          align3: const Alignment(0, -0.60),
+        ),
+      AppThemeId.haimiya => _buildBlackCatFilmstripHero(),
+      AppThemeId.shinHaein => _buildDiagonalEnergyHero(
+          label1: 'LAST TRAIN',
+          label2: 'INDIE // 02',
+          label3: 'HAE-IN // 03',
+          showGlow: true,
+        ),
+      AppThemeId.akane => _buildPostcardSagaHero(),
+      AppThemeId.waguri => _buildImperialGalleryHero(),
     };
   }
 

@@ -677,7 +677,7 @@ class _HomeTabState extends State<HomeTab> {
             child: TactileInteractive(
               pressedScale: 0.96,
               onTap: () {
-                audio.playFromList(mix.tracks, 0);
+                audio.playFromList(mix.tracks, 0, isExternalContext: true);
                 widget.onOpenPlayer();
               },
               builder: (_, pressed, hovered) => Column(
@@ -1089,7 +1089,7 @@ class _HomeTabState extends State<HomeTab> {
                                   trailing: Icon(Icons.play_arrow_rounded, color: t.primary),
                                   onTap: () {
                                     Navigator.pop(ctx);
-                                    audio.playFromList(mix.tracks, 0);
+                                    audio.playFromList(mix.tracks, 0, isExternalContext: true);
                                     widget.onOpenPlayer();
                                   },
                                 );

@@ -86,6 +86,52 @@ class QueuePanel extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
+                if (audio.isPlayingYoQueue) ...[
+                  InkWell(
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: () => _toggleQueueLock(context, t),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: audio.isCurrentQueueLocked
+                            ? t.primary.withValues(alpha: 0.2)
+                            : t.surfaceHigh,
+                        borderRadius: BorderRadius.circular(t.cardRadius),
+                        border: Border.all(
+                          color: audio.isCurrentQueueLocked
+                              ? t.primary
+                              : t.border.withValues(alpha: 0.7),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            audio.isCurrentQueueLocked
+                                ? Icons.lock_rounded
+                                : Icons.lock_open_rounded,
+                            size: 13,
+                            color: audio.isCurrentQueueLocked
+                                ? t.primary
+                                : t.textMuted,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            audio.isCurrentQueueLocked ? 'Fija' : 'Libre',
+                            style: t.monoFont(TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                              color: audio.isCurrentQueueLocked
+                                  ? t.primary
+                                  : t.textMuted,
+                            )),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                ],
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                   decoration: BoxDecoration(
@@ -105,6 +151,55 @@ class QueuePanel extends StatelessWidget {
               ],
             ),
           ),
+          if (audio.hasFrozenYoCheckpoint)
+            Container(
+              margin: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: t.primary.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(t.cardRadius),
+                border: Border.all(color: t.primary.withValues(alpha: 0.65)),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.bookmark_rounded, size: 18, color: t.primary),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Tu cola de "Yo" está guardada',
+                          style: t.bodyFont(TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: t.textPrimary,
+                          )),
+                        ),
+                        Text(
+                          'Faltan ${audio.frozenYoRemainingCount} canciones donde quedaste',
+                          style: t.monoFont(TextStyle(
+                            fontSize: 10,
+                            color: t.textMuted,
+                          )),
+                        ),
+                      ],
+                    ),
+                  ),
+                  FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: t.primary,
+                      foregroundColor: t.bg,
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    onPressed: () => audio.resumeYoQueue(),
+                    child: const Text('Reanudar', style: TextStyle(fontSize: 11.5)),
+                  ),
+                ],
+              ),
+            ),
           Expanded(
             child: upNext.isEmpty
                 ? Center(
@@ -181,14 +276,20 @@ class QueuePanel extends StatelessWidget {
                             color: t.textMuted,
                           )),
                         ),
-                        trailing: ReorderableDragStartListener(
-                          index: i,
-                          child: Icon(
-                            Icons.drag_handle_rounded,
-                            size: 18,
-                            color: t.textMuted,
-                          ),
-                        ),
+                        trailing: audio.isCurrentQueueLocked
+                            ? Icon(
+                                Icons.lock_outline_rounded,
+                                size: 16,
+                                color: t.textMuted.withValues(alpha: 0.55),
+                              )
+                            : ReorderableDragStartListener(
+                                index: i,
+                                child: Icon(
+                                  Icons.drag_handle_rounded,
+                                  size: 18,
+                                  color: t.textMuted,
+                                ),
+                              ),
                       );
 
                       if (isEditorial) {
@@ -254,5 +355,57 @@ class QueuePanel extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  Future<void> _toggleQueueLock(BuildContext context, AppThemeTokens t) async {
+    final messenger = ScaffoldMessenger.of(context);
+    if (!audio.isCurrentQueueLocked) {
+      await audio.setYoQueueLocked(true);
+      messenger.showSnackBar(
+        const SnackBar(
+          duration: Duration(seconds: 2),
+          content: Text('🔒 Cola de "Yo" bloqueada hasta terminar la vuelta'),
+        ),
+      );
+      return;
+    }
+
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: t.surface,
+        title: Text(
+          '¿Desbloquear cola de "Yo"?',
+          style: t.headingFont(TextStyle(color: t.textPrimary, fontSize: 18)),
+        ),
+        content: Text(
+          'Aún te faltan ${audio.upNext.length} canciones para terminar la vuelta actual. Si desbloqueas, podrás mezclar o reordenar la cola.',
+          style: t.bodyFont(TextStyle(color: t.textMuted, fontSize: 13)),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text('Mantener fija', style: TextStyle(color: t.textMuted)),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: t.primary,
+              foregroundColor: t.bg,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Desbloquear'),
+          ),
+        ],
+      ),
+    );
+    if (confirm == true) {
+      await audio.setYoQueueLocked(false);
+      messenger.showSnackBar(
+        const SnackBar(
+          duration: Duration(seconds: 2),
+          content: Text('🔓 Cola de "Yo" desbloqueada'),
+        ),
+      );
+    }
   }
 }
