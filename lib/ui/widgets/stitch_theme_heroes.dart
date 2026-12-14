@@ -4,6 +4,7 @@ import '../../services/audio_controller.dart';
 import '../../theme/app_themes.dart';
 import 'animated_eq_bars.dart';
 import 'batman_hud_widgets.dart';
+import 'r6_tactical_widgets.dart';
 import 'tactile_interactive.dart';
 
 /// Bespoke Stitch-inspired Hero banners for Batman, Spider-Man, and Rogue X-Men.
@@ -32,10 +33,11 @@ class StitchThemeHero extends StatelessWidget {
           onPlayToggle: onPlayToggle,
           onShuffle: onShuffle,
         ),
-      AppThemeId.rainbowSix => _buildTacticalCamHero(
-          cam1Label: 'CAM-01 // CAVEIRA',
-          cam2Label: 'CAM-02 // MIRA',
-          cam3Label: 'CAM-03 // ELA',
+      AppThemeId.rainbowSix => R6TacticalHomeHero(
+          tokens: tokens,
+          audio: audio,
+          onPlayToggle: onPlayToggle,
+          onShuffle: onShuffle,
         ),
       AppThemeId.spiderman => _buildSpiderManHero(context),
       AppThemeId.rogue => _buildRogueHero(context),

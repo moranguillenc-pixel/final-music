@@ -230,22 +230,26 @@ class BatmanHomeHero extends StatelessWidget {
               ),
               const SizedBox(width: 7),
               Expanded(
-                child: Text(
-                  audio.isPlaying
-                      ? 'BATCOMPUTER // ACTIVE SIGNAL'
-                      : 'BATCOMPUTER // STANDBY',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: t.monoFont(TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1.3,
-                    color: t.secondary,
-                  )),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    audio.isPlaying
+                        ? 'BATCOMPUTER // ACTIVE'
+                        : 'BATCOMPUTER // STANDBY',
+                    maxLines: 1,
+                    style: t.monoFont(TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 1.1,
+                      color: t.secondary,
+                    )),
+                  ),
                 ),
               ),
+              const SizedBox(width: 8),
               Text(
-                '40.71°N GOTHAM',
+                '40.7°N GOTHAM',
                 style: t.monoFont(TextStyle(
                   fontSize: 9.5,
                   color: t.textMuted,

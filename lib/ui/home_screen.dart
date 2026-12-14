@@ -832,7 +832,7 @@ class _HomeScreenState extends State<HomeScreen> {
         destinations: const [
           NavigationDestination(icon: Icon(Icons.home_rounded), label: 'Inicio'),
           NavigationDestination(icon: Icon(Icons.queue_music_rounded), label: 'Playlist'),
-          NavigationDestination(icon: Icon(Icons.play_circle_fill_rounded), label: 'Reproductor'),
+          NavigationDestination(icon: Icon(Icons.play_circle_fill_rounded), label: 'Player'),
           NavigationDestination(icon: Icon(Icons.playlist_play_rounded), label: 'Cola'),
           NavigationDestination(icon: Icon(Icons.settings_rounded), label: 'Ajustes'),
         ],

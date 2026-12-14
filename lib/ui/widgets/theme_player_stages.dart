@@ -9,6 +9,7 @@ import '../../services/audio_controller.dart';
 import '../../theme/app_themes.dart';
 import 'animated_eq_bars.dart';
 import 'batman_hud_widgets.dart';
+import 'r6_tactical_widgets.dart';
 import 'tactile_interactive.dart';
 
 /// Renders the visual centerpiece (cover + character-specific framing & title)
@@ -95,7 +96,12 @@ class ThemePlayerStage extends StatelessWidget {
       AppThemeId.farCry5 => _buildFarCry(),
       AppThemeId.adaWong => _buildAdaWong(),
       AppThemeId.nightwing => _buildNightwing(),
-      AppThemeId.rainbowSix => _buildRainbowSix(),
+      AppThemeId.rainbowSix => R6TacticalPlayerStage(
+          tokens: tokens,
+          audio: audio,
+          track: track,
+          enableHero: enableHero,
+        ),
       AppThemeId.catwoman => _buildCatwoman(),
       AppThemeId.wonderWoman => _buildWonderWoman(),
       AppThemeId.marin => _buildSpiderman(),
