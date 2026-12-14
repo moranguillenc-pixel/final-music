@@ -6,6 +6,8 @@ class TactileInteractive extends StatefulWidget {
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
   final double pressedScale;
+  final Duration? duration;
+  final Curve? curve;
   final Widget Function(BuildContext context, bool pressed, bool hovered) builder;
 
   const TactileInteractive({
@@ -14,6 +16,8 @@ class TactileInteractive extends StatefulWidget {
     this.onTap,
     this.onLongPress,
     this.pressedScale = 0.97,
+    this.duration,
+    this.curve,
   });
 
   @override
@@ -26,6 +30,7 @@ class _TactileInteractiveState extends State<TactileInteractive> {
 
   @override
   Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     return MouseRegion(
       cursor: widget.onTap != null ? SystemMouseCursors.click : MouseCursor.defer,
       onEnter: (_) => setState(() => _hovered = true),
@@ -50,9 +55,11 @@ class _TactileInteractiveState extends State<TactileInteractive> {
               }
             : null,
         child: AnimatedScale(
-          scale: _pressed ? widget.pressedScale : 1.0,
-          duration: const Duration(milliseconds: 110),
-          curve: Curves.easeOutCubic,
+          scale: (_pressed && !reduceMotion) ? widget.pressedScale : 1.0,
+          duration: reduceMotion
+              ? Duration.zero
+              : (widget.duration ?? const Duration(milliseconds: 110)),
+          curve: widget.curve ?? Curves.easeOutCubic,
           child: widget.builder(context, _pressed, _hovered),
         ),
       ),

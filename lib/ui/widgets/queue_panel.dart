@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../../services/audio_controller.dart';
 import '../../theme/app_themes.dart';
+import 'theme_decorations.dart';
 import 'track_options_sheet.dart';
 
 class QueuePanel extends StatelessWidget {
@@ -242,10 +243,9 @@ class QueuePanel extends StatelessWidget {
                               ),
                             ),
                             const SizedBox(width: 4),
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(
-                                isEditorial ? 2 : t.cardRadius * 0.5,
-                              ),
+                            wrapThemeShape(
+                              t,
+                              cut: 7,
                               child: CachedNetworkImage(
                                 imageUrl: track.thumbnailUrl,
                                 width: 38,

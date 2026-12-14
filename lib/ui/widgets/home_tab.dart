@@ -493,53 +493,69 @@ class _HomeTabState extends State<HomeTab> {
   }
 
   Widget _quickPill(AppThemeTokens t, _QuickItem item) {
+    final useCustomShape = t.shape != ThemeShape.rounded;
     return TactileInteractive(
       onTap: item.onTap,
-      pressedScale: 0.95,
-      builder: (_, pressed, hovered) => AnimatedContainer(
-        duration: const Duration(milliseconds: 140),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        decoration: BoxDecoration(
-          color: pressed || hovered ? t.surfaceHigh : t.surface,
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(
-            color: hovered
-                ? item.accent.withValues(alpha: 0.65)
-                : t.border,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(item.icon, color: item.accent, size: 17),
-            const SizedBox(width: 8),
-            Text(
-              item.title,
-              style: t.headingFont(TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-                color: t.textPrimary,
-              )),
-            ),
-            const SizedBox(width: 7),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-              decoration: BoxDecoration(
-                color: item.accent.withValues(alpha: 0.14),
+      pressedScale: useCustomShape ? t.motion.pressedScale : 0.95,
+      duration: useCustomShape ? t.motion.duration : null,
+      curve: useCustomShape ? t.motion.curve : null,
+      builder: (_, pressed, hovered) {
+        final borderCol = hovered
+            ? item.accent.withValues(alpha: 0.75)
+            : t.border;
+        final deco = useCustomShape
+            ? ShapeDecoration(
+                color: pressed || hovered ? t.surfaceHigh : t.surface,
+                shape: themedShapeBorder(
+                  t,
+                  cut: 10,
+                  side: BorderSide(color: borderCol, width: 1.2),
+                ),
+              )
+            : BoxDecoration(
+                color: pressed || hovered ? t.surfaceHigh : t.surface,
                 borderRadius: BorderRadius.circular(999),
-              ),
-              child: Text(
-                item.subtitle,
-                style: t.monoFont(TextStyle(
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w600,
-                  color: item.accent,
+                border: Border.all(color: borderCol),
+              );
+        return AnimatedContainer(
+          duration: t.motion.duration,
+          curve: t.motion.curve,
+          constraints: const BoxConstraints(minHeight: 48),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: deco,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(item.icon, color: item.accent, size: 17),
+              const SizedBox(width: 8),
+              Text(
+                item.title,
+                style: t.headingFont(TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: t.textPrimary,
                 )),
               ),
-            ),
-          ],
-        ),
-      ),
+              const SizedBox(width: 7),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: item.accent.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(useCustomShape ? 4 : 999),
+                ),
+                child: Text(
+                  item.subtitle,
+                  style: t.monoFont(TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                    color: item.accent,
+                  )),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 

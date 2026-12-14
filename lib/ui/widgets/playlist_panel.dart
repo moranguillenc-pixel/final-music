@@ -6,6 +6,7 @@ import '../../services/audio_controller.dart';
 import '../../services/track_filter_service.dart';
 import '../../theme/app_themes.dart';
 import '../screens/search_add_screen.dart';
+import 'theme_decorations.dart';
 import 'track_options_sheet.dart';
 
 class PlaylistPanel extends StatefulWidget {
@@ -403,9 +404,7 @@ class _PlaylistPanelState extends State<PlaylistPanel> {
                         ? t.textMuted
                         : t.bg,
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(t.cardRadius),
-                    ),
+                    shape: themedButtonShape(t, cut: 9),
                   ),
                   icon: Icon(
                     audio.isCurrentQueueLocked && !_filter.hasAnyFilter
@@ -763,10 +762,9 @@ class _PlaylistPanelState extends State<PlaylistPanel> {
               ),
               const SizedBox(width: 4),
             ],
-            ClipRRect(
-              borderRadius: BorderRadius.circular(
-                isEditorial ? 2 : t.cardRadius * 0.6,
-              ),
+            wrapThemeShape(
+              t,
+              cut: 8,
               child: CachedNetworkImage(
                 imageUrl: track.thumbnailUrl,
                 width: 44,
@@ -774,7 +772,7 @@ class _PlaylistPanelState extends State<PlaylistPanel> {
                 memCacheWidth: 96,
                 memCacheHeight: 96,
                 fit: BoxFit.cover,
-                errorWidget: (_, __, ___) => Container(
+                errorWidget: (_, _, _) => Container(
                   width: 44,
                   height: 44,
                   color: t.surface,

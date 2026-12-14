@@ -37,6 +37,75 @@ enum ThemeArchetype {
   analogField,
 }
 
+enum ThemeShape {
+  rounded,
+  chamfer,
+  arch,
+  blob,
+  torn,
+  skewed,
+  comic,
+  filmstrip,
+}
+
+enum ThemePlaybackEffect {
+  none,
+  radarSweep,
+  reticlePulse,
+  kineticStreak,
+  energyAura,
+  softBreath,
+}
+
+class ThemeMotion {
+  final Duration duration;
+  final Curve curve;
+  final ThemePlaybackEffect playbackEffect;
+  final double pressedScale;
+
+  const ThemeMotion({
+    this.duration = const Duration(milliseconds: 200),
+    this.curve = Curves.easeOutCubic,
+    this.playbackEffect = ThemePlaybackEffect.none,
+    this.pressedScale = 0.96,
+  });
+
+  static const standard = ThemeMotion();
+
+  static const batmanHud = ThemeMotion(
+    duration: Duration(milliseconds: 220),
+    curve: Curves.easeOutCubic,
+    playbackEffect: ThemePlaybackEffect.radarSweep,
+    pressedScale: 0.94,
+  );
+
+  static const r6Mechanical = ThemeMotion(
+    duration: Duration(milliseconds: 140),
+    curve: Curves.easeOutQuart,
+    playbackEffect: ThemePlaybackEffect.reticlePulse,
+    pressedScale: 0.96,
+  );
+
+  static const nightwingKinetic = ThemeMotion(
+    duration: Duration(milliseconds: 260),
+    curve: Curves.easeOutBack,
+    playbackEffect: ThemePlaybackEffect.kineticStreak,
+    pressedScale: 0.92,
+  );
+
+  static ThemeMotion lerp(ThemeMotion a, ThemeMotion b, double t) {
+    final ms = (a.duration.inMilliseconds +
+            (b.duration.inMilliseconds - a.duration.inMilliseconds) * t)
+        .round();
+    return ThemeMotion(
+      duration: Duration(milliseconds: ms),
+      curve: t < 0.5 ? a.curve : b.curve,
+      playbackEffect: t < 0.5 ? a.playbackEffect : b.playbackEffect,
+      pressedScale: a.pressedScale + (b.pressedScale - a.pressedScale) * t,
+    );
+  }
+}
+
 class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
   final AppThemeId id;
   final ThemeArchetype archetype;
@@ -61,6 +130,8 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
   final TextStyle Function(TextStyle) headingFont;
   final TextStyle Function(TextStyle) monoFont;
   final List<String> galleryAssets;
+  final ThemeShape shape;
+  final ThemeMotion motion;
 
   const AppThemeTokens({
     required this.id,
@@ -86,6 +157,8 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
     required this.headingFont,
     required this.monoFont,
     this.galleryAssets = const [],
+    this.shape = ThemeShape.rounded,
+    this.motion = ThemeMotion.standard,
   });
 
   static AppThemeTokens of(BuildContext context) =>
@@ -147,7 +220,13 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
       };
 
   @override
-  AppThemeTokens copyWith({Color? primary, Color? secondary}) => AppThemeTokens(
+  AppThemeTokens copyWith({
+    Color? primary,
+    Color? secondary,
+    ThemeShape? shape,
+    ThemeMotion? motion,
+  }) =>
+      AppThemeTokens(
         id: id,
         archetype: archetype,
         name: name,
@@ -171,6 +250,8 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
         headingFont: headingFont,
         monoFont: monoFont,
         galleryAssets: galleryAssets,
+        shape: shape ?? this.shape,
+        motion: motion ?? this.motion,
       );
 
   @override
@@ -200,6 +281,8 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
       headingFont: t < 0.5 ? headingFont : other.headingFont,
       monoFont: t < 0.5 ? monoFont : other.monoFont,
       galleryAssets: t < 0.5 ? galleryAssets : other.galleryAssets,
+      shape: t < 0.5 ? shape : other.shape,
+      motion: ThemeMotion.lerp(motion, other.motion, t),
     );
   }
 }
@@ -233,6 +316,8 @@ final Map<AppThemeId, AppThemeTokens> appThemes = {
     bodyFont: (s) => GoogleFonts.plusJakartaSans(textStyle: s),
     headingFont: (s) => GoogleFonts.bebasNeue(textStyle: s),
     monoFont: (s) => GoogleFonts.firaCode(textStyle: s),
+    shape: ThemeShape.chamfer,
+    motion: ThemeMotion.batmanHud,
   ),
   AppThemeId.rainbowSix: AppThemeTokens(
     id: AppThemeId.rainbowSix,
@@ -262,6 +347,8 @@ final Map<AppThemeId, AppThemeTokens> appThemes = {
     bodyFont: (s) => GoogleFonts.inter(textStyle: s),
     headingFont: (s) => GoogleFonts.rajdhani(textStyle: s),
     monoFont: (s) => GoogleFonts.jetBrainsMono(textStyle: s),
+    shape: ThemeShape.torn,
+    motion: ThemeMotion.r6Mechanical,
   ),
   AppThemeId.nightwing: AppThemeTokens(
     id: AppThemeId.nightwing,
@@ -291,6 +378,8 @@ final Map<AppThemeId, AppThemeTokens> appThemes = {
     bodyFont: (s) => GoogleFonts.inter(textStyle: s),
     headingFont: (s) => GoogleFonts.exo2(textStyle: s),
     monoFont: (s) => GoogleFonts.jetBrainsMono(textStyle: s),
+    shape: ThemeShape.skewed,
+    motion: ThemeMotion.nightwingKinetic,
   ),
   AppThemeId.spiderman: AppThemeTokens(
     id: AppThemeId.spiderman,

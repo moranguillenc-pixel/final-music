@@ -11,6 +11,7 @@ import 'widgets/now_playing_panel.dart';
 import 'widgets/playlist_panel.dart';
 import 'widgets/queue_panel.dart';
 import 'widgets/settings_screen.dart';
+import 'widgets/theme_decorations.dart';
 import 'widgets/wrapped_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -798,6 +799,9 @@ class _HomeScreenState extends State<HomeScreen> {
       child: NavigationBar(
         backgroundColor: t.surfaceLow,
         indicatorColor: t.primary.withValues(alpha: 0.2),
+        indicatorShape: t.shape != ThemeShape.rounded
+            ? themedShapeBorder(t, cut: 8)
+            : null,
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
         selectedIndex: _mobileTab,
         onDestinationSelected: (i) => setState(() => _mobileTab = i),
