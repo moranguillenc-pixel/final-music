@@ -58,6 +58,7 @@ class _SoundWavesVisualizerState extends State<SoundWavesVisualizer>
   double _phase = 0.0;
   double _energy = 0.0;
   bool _inForeground = true;
+  bool _canAnimate = true;
   bool _usingRealFft = false;
   DateTime? _lastNonZeroFftAt;
   DateTime? _fftStartedAt;
@@ -77,11 +78,25 @@ class _SoundWavesVisualizerState extends State<SoundWavesVisualizer>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final allow = !MediaQuery.disableAnimationsOf(context) && TickerMode.of(context);
+    if (allow != _canAnimate) {
+      _canAnimate = allow;
+      if (_canAnimate && _inForeground && widget.isPlaying) {
+        _startAll();
+      } else {
+        _stopAll();
+      }
+    }
+  }
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final fg = state == AppLifecycleState.resumed;
     if (fg == _inForeground) return;
     _inForeground = fg;
-    if (_inForeground && widget.isPlaying) {
+    if (_inForeground && _canAnimate && widget.isPlaying) {
       _startAll();
     } else {
       _stopAll();
@@ -105,6 +120,7 @@ class _SoundWavesVisualizerState extends State<SoundWavesVisualizer>
   }
 
   void _startAll() {
+    if (!_canAnimate || !_inForeground) return;
     if (!_ticker.isAnimating) {
       _ticker.repeat();
     }

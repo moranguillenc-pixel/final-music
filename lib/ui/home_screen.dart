@@ -35,6 +35,19 @@ class _HomeScreenState extends State<HomeScreen> {
   int _mobileTab = 0;
   int _desktopPage = 0; // 0: Inicio, 1: Playlist, 2: Reproductor inmersivo, 3: Ajustes
   bool _showDesktopQueue = true;
+  AppThemeId? _precachedThemeId;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final t = AppThemeTokens.of(context);
+    if (_precachedThemeId != t.id) {
+      _precachedThemeId = t.id;
+      for (final asset in t.galleryAssets) {
+        precacheImage(ResizeImage(AssetImage(asset), width: 900), context);
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {

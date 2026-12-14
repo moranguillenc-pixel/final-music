@@ -1147,14 +1147,18 @@ class _StaggeredEntranceState extends State<_StaggeredEntrance> {
 
   @override
   Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    if (reduceMotion) return widget.child;
+    final t = AppThemeTokens.of(context);
+    final dur = t.motion.duration.inMilliseconds.clamp(150, 300);
     return AnimatedOpacity(
       opacity: _visible ? 1.0 : 0.0,
-      duration: const Duration(milliseconds: 250),
-      curve: Curves.easeOutCubic,
+      duration: Duration(milliseconds: dur),
+      curve: t.motion.curve,
       child: AnimatedSlide(
         offset: _visible ? Offset.zero : const Offset(0, 0.04),
-        duration: const Duration(milliseconds: 250),
-        curve: Curves.easeOutCubic,
+        duration: Duration(milliseconds: dur),
+        curve: t.motion.curve,
         child: widget.child,
       ),
     );

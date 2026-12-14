@@ -66,7 +66,8 @@ class _NightwingKineticStreaksState extends State<NightwingKineticStreaks>
 
   void _syncTicker() {
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
-    final shouldRun = widget.isPlaying && _inForeground && !reduceMotion;
+    final tickerEnabled = TickerMode.of(context);
+    final shouldRun = widget.isPlaying && _inForeground && tickerEnabled && !reduceMotion;
     if (shouldRun && !_ctrl.isAnimating) {
       _ctrl.repeat();
     } else if (!shouldRun && _ctrl.isAnimating) {

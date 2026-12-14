@@ -66,7 +66,8 @@ class _R6MechanicalReticleState extends State<R6MechanicalReticle>
 
   void _syncTicker() {
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
-    final shouldRun = widget.isPlaying && _inForeground && !reduceMotion;
+    final tickerEnabled = TickerMode.of(context);
+    final shouldRun = widget.isPlaying && _inForeground && tickerEnabled && !reduceMotion;
     if (shouldRun && !_ctrl.isAnimating) {
       _ctrl.repeat(reverse: true);
     } else if (!shouldRun && _ctrl.isAnimating) {
