@@ -157,7 +157,7 @@ class _LyricsViewState extends State<LyricsView> {
                 children: [
                   Expanded(
                     child: Text(
-                      isSynced ? 'LETRAS SINCRONIZADAS' : 'LETRAS',
+                      isSynced ? 'LETRAS SINCRONIZADAS' : 'LETRAS (SOLO TEXTO)',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: t.monoFont(TextStyle(
@@ -343,69 +343,27 @@ class _LyricsViewState extends State<LyricsView> {
 
                                 return GestureDetector(
                                   key: _lineKeys[i],
-                                    onTap: isSynced
-                                        ? () {
-                                            _lastManualScroll =
-                                                DateTime.fromMillisecondsSinceEpoch(0);
-                                            _lastActive = i;
-                                            final targetMs =
-                                                line.timestamp.inMilliseconds -
-                                                    audio.lyricsOffsetMs;
-                                            audio.seek(Duration(
-                                              milliseconds:
-                                                  targetMs < 0 ? 0 : targetMs,
-                                            ));
-                                            _scrollToLine(i);
-                                          }
-                                        : null,
-                                  child: AnimatedContainer(
-                                    duration: const Duration(milliseconds: 220),
-                                    padding: const EdgeInsets.symmetric(
-                                      vertical: 8,
-                                      horizontal: 10,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: isActive
-                                          ? t.primary.withValues(alpha: 0.1)
-                                          : Colors.transparent,
-                                      borderRadius:
-                                          BorderRadius.circular(t.cardRadius),
-                                    ),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          line.text,
-                                          style: t.headingFont(TextStyle(
-                                            fontSize: isActive ? 19 : 16,
-                                            fontWeight: isActive || !isSynced
-                                                ? FontWeight.w700
-                                                : FontWeight.w500,
-                                            color: isActive || !isSynced
-                                                ? t.textPrimary
-                                                : t.textMuted
-                                                    .withValues(alpha: 0.65),
-                                          )),
-                                        ),
-                                        if (audio.showSpanishTranslation &&
-                                            line.translation != null &&
-                                            line.translation!.isNotEmpty) ...[
-                                          const SizedBox(height: 3),
-                                          Text(
-                                            line.translation!,
-                                            style: t.bodyFont(TextStyle(
-                                              fontSize: isActive ? 13.5 : 12.5,
-                                              color: isActive || !isSynced
-                                                  ? t.secondary
-                                                  : t.textMuted
-                                                      .withValues(alpha: 0.55),
-                                              fontStyle: FontStyle.italic,
-                                            )),
-                                          ),
-                                        ],
-                                      ],
-                                    ),
+                                  onTap: isSynced
+                                      ? () {
+                                          _lastManualScroll =
+                                              DateTime.fromMillisecondsSinceEpoch(0);
+                                          _lastActive = i;
+                                          final targetMs =
+                                              line.timestamp.inMilliseconds -
+                                                  audio.lyricsOffsetMs;
+                                          audio.seek(Duration(
+                                            milliseconds:
+                                                targetMs < 0 ? 0 : targetMs,
+                                          ));
+                                          _scrollToLine(i);
+                                        }
+                                      : null,
+                                  child: _buildThemedLyricLine(
+                                    t: t,
+                                    line: line,
+                                    isActive: isActive,
+                                    isSynced: isSynced,
+                                    showTranslation: audio.showSpanishTranslation,
                                   ),
                                 );
                               }),
@@ -417,6 +375,183 @@ class _LyricsViewState extends State<LyricsView> {
           ],
         );
       },
+    );
+  }
+
+  String _fmtTs(Duration d) {
+    final m = d.inMinutes.toString().padLeft(2, '0');
+    final s = (d.inSeconds % 60).toString().padLeft(2, '0');
+    return '[$m:$s]';
+  }
+
+  Widget _buildThemedLyricLine({
+    required AppThemeTokens t,
+    required dynamic line,
+    required bool isActive,
+    required bool isSynced,
+    required bool showTranslation,
+  }) {
+    final isTacticalLog = t.id == AppThemeId.batman ||
+        t.id == AppThemeId.rainbowSix ||
+        t.id == AppThemeId.nightwing ||
+        t.id == AppThemeId.farCry5;
+    final isComic = t.id == AppThemeId.spiderman || t.id == AppThemeId.rogue;
+    final isGoku = t.id == AppThemeId.goku;
+    final isAda = t.id == AppThemeId.adaWong;
+    final isCenteredEditorial = t.id == AppThemeId.blackCat ||
+        t.id == AppThemeId.floresMarchitas ||
+        t.id == AppThemeId.wonderWoman ||
+        t.id == AppThemeId.catwoman;
+
+    final align = isAda
+        ? TextAlign.right
+        : (isCenteredEditorial ? TextAlign.center : TextAlign.left);
+    final crossAlign = isAda
+        ? CrossAxisAlignment.end
+        : (isCenteredEditorial
+            ? CrossAxisAlignment.center
+            : CrossAxisAlignment.start);
+
+    final textColor = isActive || !isSynced
+        ? (isActive && (t.id == AppThemeId.wonderWoman || t.id == AppThemeId.goku)
+            ? t.primary
+            : t.textPrimary)
+        : t.textMuted.withValues(alpha: 0.6);
+
+    final baseStyle = isTacticalLog
+        ? t.monoFont(TextStyle(
+            fontSize: isActive ? 16.5 : 14,
+            fontWeight: isActive || !isSynced ? FontWeight.w700 : FontWeight.w500,
+            color: textColor,
+            height: 1.35,
+          ))
+        : t.headingFont(TextStyle(
+            fontSize: isActive ? 20 : 16,
+            fontWeight: isActive || !isSynced ? FontWeight.w700 : FontWeight.w500,
+            fontStyle: (t.id == AppThemeId.blackCat || t.id == AppThemeId.floresMarchitas) &&
+                    isActive
+                ? FontStyle.italic
+                : FontStyle.normal,
+            color: textColor,
+            height: 1.3,
+          ));
+
+    final content = Column(
+      crossAxisAlignment: crossAlign,
+      children: [
+        if (isSynced && line.timestamp > Duration.zero)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 2),
+            child: Text(
+              _fmtTs(line.timestamp as Duration),
+              style: t.monoFont(TextStyle(
+                fontSize: 9.5,
+                fontWeight: FontWeight.w700,
+                color: isActive ? t.primary : t.textMuted.withValues(alpha: 0.55),
+              )),
+            ),
+          ),
+        Text(
+          line.text as String,
+          textAlign: align,
+          style: baseStyle,
+        ),
+        if (showTranslation &&
+            line.translation != null &&
+            (line.translation as String).isNotEmpty) ...[
+          const SizedBox(height: 3),
+          Text(
+            line.translation as String,
+            textAlign: align,
+            style: t.bodyFont(TextStyle(
+              fontSize: isActive ? 13.5 : 12.5,
+              color: isActive || !isSynced
+                  ? t.secondary
+                  : t.textMuted.withValues(alpha: 0.55),
+              fontStyle: FontStyle.italic,
+            )),
+          ),
+        ],
+      ],
+    );
+
+    if (isComic && isActive) {
+      final card = Container(
+        margin: const EdgeInsets.symmetric(vertical: 4),
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+        decoration: BoxDecoration(
+          color: t.surface,
+          borderRadius: BorderRadius.circular(4),
+          border: Border.all(color: Colors.black, width: 2),
+          boxShadow: [
+            BoxShadow(
+              color: t.secondary,
+              offset: const Offset(3.5, 3.5),
+              blurRadius: 0,
+            ),
+          ],
+        ),
+        child: content,
+      );
+      return t.id == AppThemeId.spiderman
+          ? Transform.rotate(angle: -0.015, child: card)
+          : card;
+    }
+
+    if (isGoku && isActive) {
+      return Transform(
+        alignment: Alignment.center,
+        transform: Matrix4.skewX(-0.12),
+        child: Container(
+          margin: const EdgeInsets.symmetric(vertical: 4),
+          padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 12),
+          decoration: BoxDecoration(
+            color: t.primary.withValues(alpha: 0.14),
+            border: Border(left: BorderSide(color: t.primary, width: 3.5)),
+          ),
+          child: Transform(
+            alignment: Alignment.center,
+            transform: Matrix4.skewX(0.12),
+            child: content,
+          ),
+        ),
+      );
+    }
+
+    BoxDecoration deco;
+    if (isTacticalLog) {
+      deco = BoxDecoration(
+        color: isActive ? t.primary.withValues(alpha: 0.11) : Colors.transparent,
+        border: Border(
+          left: BorderSide(
+            color: isActive ? t.primary : Colors.transparent,
+            width: 3,
+          ),
+        ),
+      );
+    } else if (isAda) {
+      deco = BoxDecoration(
+        color: isActive ? t.primary.withValues(alpha: 0.09) : Colors.transparent,
+        border: Border(
+          right: BorderSide(
+            color: isActive ? t.primary : Colors.transparent,
+            width: 3,
+          ),
+        ),
+      );
+    } else {
+      deco = BoxDecoration(
+        color: isActive ? t.primary.withValues(alpha: 0.10) : Colors.transparent,
+        borderRadius: BorderRadius.circular(t.cardRadius),
+      );
+    }
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 220),
+      margin: const EdgeInsets.symmetric(vertical: 2),
+      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 11),
+      decoration: deco,
+      child: content,
     );
   }
 

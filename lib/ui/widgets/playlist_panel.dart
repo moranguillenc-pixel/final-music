@@ -347,114 +347,317 @@ class _PlaylistPanelState extends State<PlaylistPanel> {
           Expanded(
             child: audio.isLoadingLibrary
                 ? Center(child: CircularProgressIndicator(color: t.primary))
-                : ListView.builder(
-                    itemCount: filtered.length,
-                    itemExtent: 62,
-                    itemBuilder: (context, i) {
-                      final track = filtered[i];
-                      final isCurrent = audio.currentTrack?.videoId == track.videoId;
-                      final isDownloading = audio.downloadingIds.contains(track.videoId);
-
-                      return InkWell(
-                        onTap: () {
-                          audio.playFromList(filtered, i);
-                          widget.onTrackSelected?.call();
-                        },
-                        onLongPress: () => showTrackOptionsSheet(context, audio, track),
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 200),
-                          margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: isCurrent ? t.surfaceHigh : Colors.transparent,
-                            borderRadius: BorderRadius.circular(t.cardRadius),
-                            border: isCurrent
-                                ? Border.all(color: t.primary.withValues(alpha: 0.5))
-                                : null,
-                          ),
-                          child: Row(
-                            children: [
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(t.cardRadius * 0.6),
-                                child: CachedNetworkImage(
-                                  imageUrl: track.thumbnailUrl,
-                                  width: 44,
-                                  height: 44,
-                                  memCacheWidth: 96,
-                                  memCacheHeight: 96,
-                                  fit: BoxFit.cover,
-                                  errorWidget: (_, __, ___) => Container(
-                                    width: 44,
-                                    height: 44,
-                                    color: t.surface,
-                                    child: Icon(Icons.music_note, color: t.textMuted, size: 18),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      track.title,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: t.bodyFont(TextStyle(
-                                        fontSize: 13.5,
-                                        fontWeight: isCurrent ? FontWeight.w700 : FontWeight.w500,
-                                        color: isCurrent ? t.primary : t.textPrimary,
-                                      )),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      track.displayArtist,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: t.bodyFont(TextStyle(
-                                        fontSize: 11.5,
-                                        color: t.textMuted,
-                                      )),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              if (isDownloading)
-                                Padding(
-                                  padding: const EdgeInsets.only(right: 8),
-                                  child: SizedBox(
-                                    width: 14,
-                                    height: 14,
-                                    child: CircularProgressIndicator(strokeWidth: 2, color: t.secondary),
-                                  ),
-                                )
-                              else if (track.isDownloaded)
-                                Padding(
-                                  padding: const EdgeInsets.only(right: 8),
-                                  child: Icon(Icons.offline_pin_rounded, size: 16, color: t.secondary),
-                                )
-                              else
-                                IconButton(
-                                  icon: Icon(Icons.download_rounded, size: 17, color: t.textMuted),
-                                  tooltip: 'Descargar offline',
-                                  onPressed: () => audio.downloadTrackOffline(track),
-                                ),
-                              Text(
-                                track.formattedDuration,
-                                style: t.monoFont(TextStyle(
-                                  fontSize: 11,
-                                  color: t.textMuted,
-                                )),
-                              ),
-                            ],
-                          ),
+                : t.id == AppThemeId.rogue
+                    ? GridView.builder(
+                        padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
+                        gridDelegate:
+                            const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 2,
+                          crossAxisSpacing: 10,
+                          mainAxisSpacing: 10,
+                          childAspectRatio: 0.86,
                         ),
-                      );
-                    },
-                  ),
+                        itemCount: filtered.length,
+                        itemBuilder: (context, i) =>
+                            _buildRogueCard(context, t, audio, filtered, i),
+                      )
+                    : ListView.builder(
+                        padding: const EdgeInsets.only(bottom: 14),
+                        itemCount: filtered.length,
+                        itemExtent: 64,
+                        itemBuilder: (context, i) =>
+                            _buildThemedTrackRow(context, t, audio, filtered, i),
+                      ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildRogueCard(
+    BuildContext context,
+    AppThemeTokens t,
+    AudioController audio,
+    List<TrackItem> filtered,
+    int i,
+  ) {
+    final track = filtered[i];
+    final isCurrent = audio.currentTrack?.videoId == track.videoId;
+    final isDownloading = audio.downloadingIds.contains(track.videoId);
+
+    return InkWell(
+      onTap: () {
+        audio.playFromList(filtered, i);
+        widget.onTrackSelected?.call();
+      },
+      onLongPress: () => showTrackOptionsSheet(context, audio, track),
+      child: Container(
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+          color: isCurrent ? t.surfaceHigh : t.surface,
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(
+            color: isCurrent ? t.primary : Colors.black,
+            width: isCurrent ? 2.2 : 1.8,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: isCurrent ? t.primary : t.secondary,
+              offset: const Offset(3, 3),
+              blurRadius: 0,
+            ),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'X-${(i + 1).toString().padLeft(2, '0')}',
+                  style: t.monoFont(TextStyle(
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w700,
+                    color: t.primary,
+                  )),
+                ),
+                if (isDownloading)
+                  SizedBox(
+                    width: 12,
+                    height: 12,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 1.8,
+                      color: t.secondary,
+                    ),
+                  )
+                else if (track.isDownloaded)
+                  Icon(Icons.offline_pin_rounded, size: 14, color: t.secondary)
+                else
+                  Text(
+                    track.formattedDuration,
+                    style: t.monoFont(TextStyle(fontSize: 9.5, color: t.textMuted)),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Expanded(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(3),
+                child: CachedNetworkImage(
+                  imageUrl: track.thumbnailUrl,
+                  width: double.infinity,
+                  memCacheWidth: 220,
+                  fit: BoxFit.cover,
+                  errorWidget: (_, __, ___) => Container(
+                    color: t.surfaceLow,
+                    alignment: Alignment.center,
+                    child: Icon(Icons.music_note, color: t.textMuted, size: 20),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              track.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: t.bodyFont(TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: isCurrent ? t.primary : t.textPrimary,
+              )),
+            ),
+            Text(
+              track.displayArtist,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: t.bodyFont(TextStyle(fontSize: 10.5, color: t.textMuted)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _trackPrefix(AppThemeId id, int i) => switch (id) {
+        AppThemeId.rainbowSix => 'OP-${(i + 1).toString().padLeft(2, '0')}',
+        AppThemeId.farCry5 => 'A${i + 1}',
+        AppThemeId.spiderman => '#${i + 1}',
+        _ => '',
+      };
+
+  Widget _buildThemedTrackRow(
+    BuildContext context,
+    AppThemeTokens t,
+    AudioController audio,
+    List<TrackItem> filtered,
+    int i,
+  ) {
+    final track = filtered[i];
+    final isCurrent = audio.currentTrack?.videoId == track.videoId;
+    final isDownloading = audio.downloadingIds.contains(track.videoId);
+
+    final isR6 = t.id == AppThemeId.rainbowSix;
+    final isFarCry = t.id == AppThemeId.farCry5;
+    final isSpider = t.id == AppThemeId.spiderman;
+    final isGoku = t.id == AppThemeId.goku;
+    final isEditorial = t.id == AppThemeId.blackCat ||
+        t.id == AppThemeId.floresMarchitas ||
+        t.id == AppThemeId.adaWong ||
+        t.id == AppThemeId.wonderWoman;
+    final prefix = _trackPrefix(t.id, i);
+
+    BoxDecoration rowDeco;
+    if (isR6 || isGoku) {
+      rowDeco = BoxDecoration(
+        color: isCurrent ? t.surfaceHigh : Colors.transparent,
+        border: Border(
+          left: BorderSide(
+            color: isCurrent ? t.primary : Colors.transparent,
+            width: 3,
+          ),
+        ),
+      );
+    } else if (isFarCry || isEditorial) {
+      rowDeco = BoxDecoration(
+        color: isCurrent ? t.primary.withValues(alpha: 0.08) : Colors.transparent,
+        border: Border(
+          bottom: BorderSide(color: t.border.withValues(alpha: 0.45)),
+        ),
+      );
+    } else if (isSpider) {
+      rowDeco = BoxDecoration(
+        color: isCurrent ? t.surfaceHigh : t.surface.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(4),
+        border: Border.all(
+          color: isCurrent ? Colors.black : t.border.withValues(alpha: 0.7),
+          width: isCurrent ? 1.8 : 1.0,
+        ),
+        boxShadow: isCurrent
+            ? [BoxShadow(color: t.secondary, offset: const Offset(2.5, 2.5))]
+            : null,
+      );
+    } else {
+      rowDeco = BoxDecoration(
+        color: isCurrent ? t.surfaceHigh : Colors.transparent,
+        borderRadius: BorderRadius.circular(t.cardRadius),
+        border: isCurrent
+            ? Border.all(color: t.primary.withValues(alpha: 0.55))
+            : null,
+      );
+    }
+
+    return InkWell(
+      onTap: () {
+        audio.playFromList(filtered, i);
+        widget.onTrackSelected?.call();
+      },
+      onLongPress: () => showTrackOptionsSheet(context, audio, track),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        margin: EdgeInsets.symmetric(
+          horizontal: isEditorial || isFarCry ? 14 : 10,
+          vertical: isEditorial || isFarCry ? 0 : 2,
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: rowDeco,
+        child: Row(
+          children: [
+            if (prefix.isNotEmpty) ...[
+              SizedBox(
+                width: isR6 ? 38 : 26,
+                child: Text(
+                  prefix,
+                  style: t.monoFont(TextStyle(
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w700,
+                    color: isCurrent ? t.primary : t.secondary,
+                  )),
+                ),
+              ),
+              const SizedBox(width: 4),
+            ],
+            ClipRRect(
+              borderRadius: BorderRadius.circular(
+                isEditorial ? 2 : t.cardRadius * 0.6,
+              ),
+              child: CachedNetworkImage(
+                imageUrl: track.thumbnailUrl,
+                width: 44,
+                height: 44,
+                memCacheWidth: 96,
+                memCacheHeight: 96,
+                fit: BoxFit.cover,
+                errorWidget: (_, __, ___) => Container(
+                  width: 44,
+                  height: 44,
+                  color: t.surface,
+                  child: Icon(Icons.music_note, color: t.textMuted, size: 18),
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    track.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: (isEditorial ? t.headingFont : t.bodyFont)(TextStyle(
+                      fontSize: isEditorial ? 14.5 : 13.5,
+                      fontWeight: isCurrent ? FontWeight.w700 : FontWeight.w500,
+                      color: isCurrent ? t.primary : t.textPrimary,
+                    )),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    track.displayArtist,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: (isFarCry || isR6 ? t.monoFont : t.bodyFont)(TextStyle(
+                      fontSize: 11,
+                      color: t.textMuted,
+                    )),
+                  ),
+                ],
+              ),
+            ),
+            if (isDownloading)
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: t.secondary,
+                  ),
+                ),
+              )
+            else if (track.isDownloaded)
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: Icon(Icons.offline_pin_rounded, size: 16, color: t.secondary),
+              )
+            else
+              IconButton(
+                icon: Icon(Icons.download_rounded, size: 17, color: t.textMuted),
+                tooltip: 'Descargar offline',
+                onPressed: () => audio.downloadTrackOffline(track),
+              ),
+            Text(
+              track.formattedDuration,
+              style: t.monoFont(TextStyle(
+                fontSize: 11,
+                color: t.textMuted,
+              )),
+            ),
+          ],
+        ),
       ),
     );
   }

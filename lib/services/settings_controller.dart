@@ -4,23 +4,17 @@ import 'package:shared_preferences/shared_preferences.dart';
 enum NormalizationMode { faithful, dynamic }
 
 enum PlayerStyle {
-  classic,
-  spatialGlass,
-  editorialVinyl,
-  spectrum;
+  thematic,
+  waves;
 
   String get label => switch (this) {
-        PlayerStyle.classic => 'Clásico',
-        PlayerStyle.spatialGlass => 'Spatial Glass',
-        PlayerStyle.editorialVinyl => 'Editorial Vinyl',
-        PlayerStyle.spectrum => 'Espectro',
+        PlayerStyle.thematic => 'Temático',
+        PlayerStyle.waves => 'Ondas',
       };
 
   String get subtitle => switch (this) {
-        PlayerStyle.classic => 'Táctico equilibrado',
-        PlayerStyle.spatialGlass => 'Carátula inmersiva + deck',
-        PlayerStyle.editorialVinyl => 'Vinilo giratorio + serif',
-        PlayerStyle.spectrum => 'Barras reactivas simétricas',
+        PlayerStyle.thematic => 'Diseño único por personaje',
+        PlayerStyle.waves => 'Ondas de sonido inmersivas',
       };
 }
 
@@ -30,7 +24,7 @@ class SettingsController extends ChangeNotifier {
   bool autoTranslateLyrics = false;
   bool dataSaver = false;
   NormalizationMode normalizationMode = NormalizationMode.faithful;
-  PlayerStyle playerStyle = PlayerStyle.classic;
+  PlayerStyle playerStyle = PlayerStyle.thematic;
 
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -43,10 +37,11 @@ class SettingsController extends ChangeNotifier {
         NormalizationMode.values[modeIdx.clamp(0, NormalizationMode.values.length - 1)];
     final styleName = prefs.getString('player_style');
     if (styleName != null) {
-      playerStyle = PlayerStyle.values.firstWhere(
-        (s) => s.name == styleName,
-        orElse: () => PlayerStyle.classic,
-      );
+      if (styleName == 'waves' || styleName == 'spectrum') {
+        playerStyle = PlayerStyle.waves;
+      } else {
+        playerStyle = PlayerStyle.thematic;
+      }
     }
     notifyListeners();
   }

@@ -16,6 +16,7 @@ abstract class AudioEngine {
   Stream<bool> get completedStream;
   Stream<String> get errorStream;
   bool get isStrictlyBuffering;
+  int? get androidAudioSessionId;
 
   Future<void> configure();
   Future<void> open(
@@ -127,6 +128,9 @@ class AndroidJustAudioEngine implements AudioEngine {
   @override
   bool get isStrictlyBuffering =>
       _player.processingState == ja.ProcessingState.buffering;
+
+  @override
+  int? get androidAudioSessionId => _audioSessionId;
 
   @override
   Future<void> configure() async {}
@@ -318,6 +322,9 @@ class DesktopMediaKitEngine implements AudioEngine {
 
   @override
   bool get isStrictlyBuffering => _player.state.buffering;
+
+  @override
+  int? get androidAudioSessionId => null;
 
   @override
   Future<void> configure() async {

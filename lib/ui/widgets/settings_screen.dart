@@ -24,6 +24,21 @@ class SettingsScreen extends StatelessWidget {
     return 'Extra Grande';
   }
 
+  String _settingsTitle(AppThemeId id) => switch (id) {
+        AppThemeId.batman => 'BATCOMPUTER OS',
+        AppThemeId.rainbowSix => 'TEAM RAINBOW // CONFIG',
+        AppThemeId.nightwing => 'BLÜDHAVEN OS',
+        AppThemeId.spiderman => 'DAILY BUGLE • AJUSTES',
+        AppThemeId.blackCat => 'NOIR CONFIG // REEL',
+        AppThemeId.rogue => 'DANGER ROOM • CONFIG',
+        AppThemeId.floresMarchitas => 'Diario de Ajustes',
+        AppThemeId.adaWong => 'DOSSIER CONFIG',
+        AppThemeId.catwoman => 'GOTHAM VELVET',
+        AppThemeId.wonderWoman => 'THEMYSCIRA • AJUSTES',
+        AppThemeId.goku => 'SCOUTER // SISTEMA',
+        AppThemeId.farCry5 => 'MANUAL DE RADIO FM',
+      };
+
   @override
   Widget build(BuildContext context) {
     final t = AppThemeTokens.of(context);
@@ -36,11 +51,13 @@ class SettingsScreen extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 36),
           children: [
             Text(
-              'Configuración',
+              _settingsTitle(t.id),
               style: t.headingFont(TextStyle(
                 fontSize: 24,
                 fontWeight: FontWeight.w700,
                 color: t.textPrimary,
+                letterSpacing:
+                    t.archetype == ThemeArchetype.tacticalHud ? 0.9 : 0.0,
               )),
             ),
             const SizedBox(height: 18),
@@ -146,10 +163,8 @@ class SettingsScreen extends StatelessWidget {
               children: PlayerStyle.values.map((style) {
                 final selected = settings.playerStyle == style;
                 final icon = switch (style) {
-                  PlayerStyle.classic => Icons.view_agenda_rounded,
-                  PlayerStyle.spatialGlass => Icons.blur_on_rounded,
-                  PlayerStyle.editorialVinyl => Icons.album_rounded,
-                  PlayerStyle.spectrum => Icons.equalizer_rounded,
+                  PlayerStyle.thematic => Icons.auto_awesome_rounded,
+                  PlayerStyle.waves => Icons.waves_rounded,
                 };
                 return InkWell(
                   borderRadius: BorderRadius.circular(t.cardRadius),
@@ -740,24 +755,58 @@ class SettingsScreen extends StatelessWidget {
   }
 
   Widget _sectionHeader(AppThemeTokens t, String label) {
-    return Text(
-      label,
-      style: t.monoFont(TextStyle(
-        fontSize: 11,
-        fontWeight: FontWeight.w700,
-        color: t.textMuted,
-        letterSpacing: 1.2,
-      )),
+    return Row(
+      children: [
+        if (t.id == AppThemeId.rainbowSix || t.id == AppThemeId.batman)
+          Container(
+            width: 3,
+            height: 12,
+            margin: const EdgeInsets.only(right: 6),
+            color: t.primary,
+          ),
+        Text(
+          label,
+          style: t.monoFont(TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+            color: t.id == AppThemeId.wonderWoman || t.id == AppThemeId.goku
+                ? t.primary
+                : t.textMuted,
+            letterSpacing: 1.2,
+          )),
+        ),
+      ],
     );
   }
 
   Widget _card(AppThemeTokens t, {required Widget child}) {
+    final isComic = t.id == AppThemeId.spiderman || t.id == AppThemeId.rogue;
+    final isR6OrGoku = t.id == AppThemeId.rainbowSix || t.id == AppThemeId.goku;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       decoration: BoxDecoration(
         color: t.surface,
         borderRadius: BorderRadius.circular(t.cardRadius),
-        border: Border.all(color: t.border),
+        border: isR6OrGoku
+            ? Border(
+                left: BorderSide(color: t.primary, width: 3),
+                top: BorderSide(color: t.border),
+                right: BorderSide(color: t.border),
+                bottom: BorderSide(color: t.border),
+              )
+            : Border.all(
+                color: isComic ? Colors.black : t.border,
+                width: isComic ? 1.8 : 1.0,
+              ),
+        boxShadow: isComic
+            ? [
+                BoxShadow(
+                  color: t.id == AppThemeId.spiderman ? t.secondary : t.primary,
+                  offset: const Offset(3, 3),
+                  blurRadius: 0,
+                ),
+              ]
+            : null,
       ),
       child: child,
     );

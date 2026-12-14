@@ -1,19 +1,18 @@
+import 'dart:async';
 import 'dart:ui';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import '../../models/track_item.dart';
 import '../../services/audio_controller.dart';
 import '../../services/settings_controller.dart';
 import '../../theme/app_themes.dart';
-import 'animated_eq_bars.dart';
-import 'audio_spectrum_visualizer.dart';
-import 'editorial_vinyl_disc.dart';
 import 'eq_sheet.dart';
 import 'lyrics_view.dart';
+import 'sound_waves_visualizer.dart';
 import 'tactile_interactive.dart';
+import 'theme_player_stages.dart';
 import 'waveform_seek_bar.dart';
 
 class NowPlayingPanel extends StatefulWidget {
@@ -31,7 +30,82 @@ class NowPlayingPanel extends StatefulWidget {
 }
 
 class _NowPlayingPanelState extends State<NowPlayingPanel> {
+  static const Duration _wavesAutoHideDelay = Duration(seconds: 2);
+
   bool _showLyrics = false;
+  bool _wavesControlsVisible = true;
+  Timer? _autoHideTimer;
+  bool _wasPlaying = false;
+  PlayerStyle? _lastStyle;
+
+  @override
+  void initState() {
+    super.initState();
+    _wasPlaying = widget.audio.isPlaying;
+    widget.audio.addListener(_onAudioChanged);
+    widget.audio.settings.addListener(_onSettingsChanged);
+  }
+
+  @override
+  void dispose() {
+    _autoHideTimer?.cancel();
+    widget.audio.removeListener(_onAudioChanged);
+    widget.audio.settings.removeListener(_onSettingsChanged);
+    super.dispose();
+  }
+
+  void _onAudioChanged() {
+    final playing = widget.audio.isPlaying;
+    if (playing == _wasPlaying) return;
+    _wasPlaying = playing;
+    if (widget.audio.settings.playerStyle == PlayerStyle.waves) {
+      if (!playing) {
+        _autoHideTimer?.cancel();
+        if (!_wavesControlsVisible && mounted) {
+          setState(() => _wavesControlsVisible = true);
+        }
+      } else {
+        _scheduleWavesAutoHide();
+      }
+    }
+  }
+
+  void _onSettingsChanged() {
+    final style = widget.audio.settings.playerStyle;
+    if (style == _lastStyle) return;
+    _lastStyle = style;
+    _autoHideTimer?.cancel();
+    if (style == PlayerStyle.waves) {
+      if (mounted) setState(() => _wavesControlsVisible = true);
+      if (widget.audio.isPlaying && !_showLyrics) {
+        _scheduleWavesAutoHide();
+      }
+    } else if (!_wavesControlsVisible && mounted) {
+      setState(() => _wavesControlsVisible = true);
+    }
+  }
+
+  void _scheduleWavesAutoHide() {
+    _autoHideTimer?.cancel();
+    if (widget.audio.settings.playerStyle != PlayerStyle.waves) return;
+    if (!widget.audio.isPlaying || _showLyrics) return;
+    _autoHideTimer = Timer(_wavesAutoHideDelay, () {
+      if (!mounted) return;
+      if (widget.audio.settings.playerStyle == PlayerStyle.waves &&
+          widget.audio.isPlaying &&
+          !_showLyrics) {
+        setState(() => _wavesControlsVisible = false);
+      }
+    });
+  }
+
+  void _onWavesUserInteraction() {
+    if (widget.audio.settings.playerStyle != PlayerStyle.waves) return;
+    if (!_wavesControlsVisible) {
+      setState(() => _wavesControlsVisible = true);
+    }
+    _scheduleWavesAutoHide();
+  }
 
   String _fmt(Duration d) {
     final m = d.inMinutes;
@@ -40,22 +114,18 @@ class _NowPlayingPanelState extends State<NowPlayingPanel> {
   }
 
   IconData _styleIcon(PlayerStyle style) => switch (style) {
-        PlayerStyle.classic => Icons.view_agenda_rounded,
-        PlayerStyle.spatialGlass => Icons.blur_on_rounded,
-        PlayerStyle.editorialVinyl => Icons.album_rounded,
-        PlayerStyle.spectrum => Icons.equalizer_rounded,
+        PlayerStyle.thematic => Icons.auto_awesome_rounded,
+        PlayerStyle.waves => Icons.waves_rounded,
       };
 
   Widget _buildAmbientBackdrop(
     AppThemeTokens t,
     String? thumbnailUrl,
     String? trackId, {
-    double topAlpha = 0.76,
-    double midAlpha = 0.85,
+    double topAlpha = 0.78,
+    double midAlpha = 0.86,
     double bottomAlpha = 0.96,
   }) {
-    // Isolated RepaintBoundary so the blur is only rasterized when the track
-    // changes — never on positionNotifier ticks, button presses or lyrics scroll.
     return RepaintBoundary(
       child: Stack(
         fit: StackFit.expand,
@@ -110,7 +180,7 @@ class _NowPlayingPanelState extends State<NowPlayingPanel> {
     String? tooltip,
     bool active = false,
     required AppThemeTokens t,
-    double boxSize = 48,
+    double boxSize = 46,
   }) {
     final child = TactileInteractive(
       onTap: onTap,
@@ -134,91 +204,94 @@ class _NowPlayingPanelState extends State<NowPlayingPanel> {
     return tooltip != null ? Tooltip(message: tooltip, child: child) : child;
   }
 
-  Widget _buildCodecPill(
-    AppThemeTokens t,
-    String pillText, {
-    bool frosted = false,
-  }) {
-    final content = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+  Widget _buildCodecPill(AppThemeTokens t, String pillText) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
       decoration: BoxDecoration(
-        color: t.surface.withValues(alpha: frosted ? 0.52 : 0.65),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(
-          color: frosted
-              ? Colors.white.withValues(alpha: 0.18)
-              : t.border.withValues(alpha: 0.75),
-        ),
+        color: t.surface.withValues(alpha: 0.68),
+        borderRadius: BorderRadius.circular(t.cardRadius.clamp(4.0, 20.0)),
+        border: Border.all(color: t.border.withValues(alpha: 0.75)),
       ),
       child: Text(
         pillText,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: t.monoFont(TextStyle(
-          fontSize: 10.5,
+          fontSize: 10,
           fontWeight: FontWeight.w600,
           color: t.secondary,
           letterSpacing: 0.6,
         )),
       ),
     );
-
-    if (!frosted) return content;
-
-    // BackdropFilter scoped strictly to the small codec pill to protect GPU/battery.
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(20),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-        child: content,
-      ),
-    );
   }
 
-  Widget _buildTopActionButtons(
+  Widget _buildTopBar(
     AppThemeTokens t,
     AudioController audio,
-    PlayerStyle style, {
-    bool compact = false,
-  }) {
-    final box = compact ? 42.0 : 48.0;
+    String pillText,
+    PlayerStyle style,
+  ) {
     return Row(
-      mainAxisSize: MainAxisSize.min,
       children: [
-        _tactileIconControl(
-          t: t,
-          boxSize: box,
-          icon: _styleIcon(style),
-          size: 20,
-          color: t.textMuted,
-          tooltip: 'Estilo: ${style.label} (tocar para cambiar)',
-          onTap: () => audio.settings.cyclePlayerStyle(),
-        ),
-        const SizedBox(width: 2),
-        _tactileIconControl(
-          t: t,
-          boxSize: box,
-          icon: Icons.graphic_eq_rounded,
-          size: 22,
-          color: audio.eqEnabled ? t.primary : t.textPrimary,
-          active: audio.eqEnabled,
-          tooltip: 'Ecualizador y Normalización',
-          onTap: () => showEqualizerSheet(context, audio),
-        ),
-        const SizedBox(width: 2),
-        _tactileIconControl(
-          t: t,
-          boxSize: box,
-          icon: Icons.lyrics_rounded,
-          size: 22,
-          color: _showLyrics ? t.primary : t.textPrimary,
-          active: _showLyrics,
-          tooltip: _showLyrics ? 'Ver carátula' : 'Ver letras y traducción',
-          onTap: () => setState(() => _showLyrics = !_showLyrics),
+        Flexible(child: _buildCodecPill(t, pillText)),
+        const SizedBox(width: 8),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _tactileIconControl(
+              t: t,
+              boxSize: 42,
+              icon: _styleIcon(style),
+              size: 20,
+              color: style == PlayerStyle.waves ? t.primary : t.textPrimary,
+              active: style == PlayerStyle.waves,
+              tooltip: style == PlayerStyle.waves
+                  ? 'Modo Ondas (tocar para volver a Temático)'
+                  : 'Modo Temático (tocar para activar Ondas)',
+              onTap: () => audio.settings.cyclePlayerStyle(),
+            ),
+            _tactileIconControl(
+              t: t,
+              boxSize: 42,
+              icon: Icons.graphic_eq_rounded,
+              size: 21,
+              color: audio.eqEnabled ? t.primary : t.textPrimary,
+              active: audio.eqEnabled,
+              tooltip: 'Ecualizador y Normalización',
+              onTap: () => showEqualizerSheet(context, audio),
+            ),
+            _tactileIconControl(
+              t: t,
+              boxSize: 42,
+              icon: Icons.lyrics_rounded,
+              size: 21,
+              color: _showLyrics ? t.primary : t.textPrimary,
+              active: _showLyrics,
+              tooltip: _showLyrics ? 'Ver carátula' : 'Ver letras y traducción',
+              onTap: () {
+                setState(() {
+                  _showLyrics = !_showLyrics;
+                  if (_showLyrics) {
+                    _autoHideTimer?.cancel();
+                    _wavesControlsVisible = true;
+                  } else {
+                    _scheduleWavesAutoHide();
+                  }
+                });
+              },
+            ),
+          ],
         ),
       ],
     );
   }
 
-  Widget _buildSeekSection(AppThemeTokens t, AudioController audio, TrackItem? track) {
+  Widget _buildSeekSection(
+    AppThemeTokens t,
+    AudioController audio,
+    TrackItem? track,
+  ) {
     return ValueListenableBuilder<Duration>(
       valueListenable: audio.positionNotifier,
       builder: (context, pos, _) {
@@ -230,7 +303,10 @@ class _NowPlayingPanelState extends State<NowPlayingPanel> {
               duration: audio.duration,
               activeColor: t.primary,
               inactiveColor: t.textMuted.withValues(alpha: 0.28),
-              onSeek: audio.seek,
+              onSeek: (d) {
+                audio.seek(d);
+                _scheduleWavesAutoHide();
+              },
             ),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -238,7 +314,7 @@ class _NowPlayingPanelState extends State<NowPlayingPanel> {
                 Text(
                   _fmt(pos),
                   style: t.monoFont(TextStyle(
-                    fontSize: 11.5,
+                    fontSize: 11,
                     fontWeight: FontWeight.w600,
                     color: t.textMuted,
                   )),
@@ -246,7 +322,7 @@ class _NowPlayingPanelState extends State<NowPlayingPanel> {
                 Text(
                   _fmt(audio.duration),
                   style: t.monoFont(TextStyle(
-                    fontSize: 11.5,
+                    fontSize: 11,
                     fontWeight: FontWeight.w600,
                     color: t.textMuted,
                   )),
@@ -262,9 +338,8 @@ class _NowPlayingPanelState extends State<NowPlayingPanel> {
   Widget _buildPlaybackControls(
     AppThemeTokens t,
     AudioController audio,
-    TrackItem? track, {
-    bool roundedRectPlay = false,
-  }) {
+    TrackItem? track,
+  ) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
@@ -274,60 +349,44 @@ class _NowPlayingPanelState extends State<NowPlayingPanel> {
           size: 22,
           color: t.textMuted,
           tooltip: 'Mezclar cola',
-          onTap: audio.shuffleQueue,
+          onTap: () {
+            audio.shuffleQueue();
+            _scheduleWavesAutoHide();
+          },
         ),
         _tactileIconControl(
           t: t,
           icon: Icons.skip_previous_rounded,
-          size: 36,
+          size: 35,
           color: t.textPrimary,
           tooltip: 'Anterior',
-          onTap: audio.previous,
+          onTap: () {
+            audio.previous();
+            _scheduleWavesAutoHide();
+          },
         ),
-        TactileInteractive(
-          pressedScale: 0.90,
-          onTap: track == null ? () => audio.playAt(0) : audio.togglePlayPause,
-          builder: (_, pressed, hovered) => AnimatedContainer(
-            duration: const Duration(milliseconds: 180),
-            width: roundedRectPlay ? 76 : 68,
-            height: roundedRectPlay ? 60 : 68,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: t.primary,
-              shape: roundedRectPlay ? BoxShape.rectangle : BoxShape.circle,
-              borderRadius: roundedRectPlay ? BorderRadius.circular(20) : null,
-              boxShadow: [
-                BoxShadow(
-                  color: t.primary.withValues(
-                    alpha: pressed ? 0.50 : (hovered ? 0.42 : 0.34),
-                  ),
-                  blurRadius: pressed ? 24 : 20,
-                  spreadRadius: 1,
-                ),
-              ],
-            ),
-            child: audio.isBuffering
-                ? Padding(
-                    padding: const EdgeInsets.all(18),
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2.6,
-                      color: t.bg,
-                    ),
-                  )
-                : AnimatedPlayPauseIcon(
-                    isPlaying: audio.isPlaying,
-                    size: 36,
-                    color: t.bg,
-                  ),
-          ),
+        ThemedPlayButton(
+          tokens: t,
+          isPlaying: audio.isPlaying,
+          isBuffering: audio.isBuffering,
+          onTap: () {
+            if (track == null) {
+              audio.playAt(0);
+            } else {
+              audio.togglePlayPause();
+            }
+          },
         ),
         _tactileIconControl(
           t: t,
           icon: Icons.skip_next_rounded,
-          size: 36,
+          size: 35,
           color: t.textPrimary,
           tooltip: 'Siguiente',
-          onTap: audio.next,
+          onTap: () {
+            audio.next();
+            _scheduleWavesAutoHide();
+          },
         ),
         _tactileIconControl(
           t: t,
@@ -336,120 +395,19 @@ class _NowPlayingPanelState extends State<NowPlayingPanel> {
           color: _showLyrics ? t.primary : t.textMuted,
           active: _showLyrics,
           tooltip: 'Letras y Traducción',
-          onTap: () => setState(() => _showLyrics = !_showLyrics),
+          onTap: () {
+            setState(() {
+              _showLyrics = !_showLyrics;
+              if (_showLyrics) {
+                _autoHideTimer?.cancel();
+                _wavesControlsVisible = true;
+              } else {
+                _scheduleWavesAutoHide();
+              }
+            });
+          },
         ),
       ],
-    );
-  }
-
-  Widget _buildTitleBlock(
-    AppThemeTokens t,
-    AudioController audio,
-    TrackItem? track, {
-    bool editorial = false,
-  }) {
-    if (track == null) {
-      return SizedBox(
-        width: double.infinity,
-        child: Text(
-          'Elige una canción o presiona Mezclar',
-          textAlign: editorial ? TextAlign.center : TextAlign.left,
-          style: t.bodyFont(TextStyle(fontSize: 15, color: t.textMuted)),
-        ),
-      );
-    }
-
-    final titleStyle = editorial
-        ? GoogleFonts.playfairDisplay(
-            fontSize: 25,
-            fontWeight: FontWeight.w700,
-            letterSpacing: -0.2,
-            height: 1.15,
-            color: t.textPrimary,
-          )
-        : t.headingFont(TextStyle(
-            fontSize: 23,
-            fontWeight: FontWeight.w800,
-            letterSpacing: -0.3,
-            color: t.textPrimary,
-          ));
-
-    final artistStyle = editorial
-        ? t.monoFont(TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-            letterSpacing: 1.2,
-            color: t.textMuted,
-          ))
-        : t.bodyFont(TextStyle(
-            fontSize: 14.5,
-            fontWeight: FontWeight.w500,
-            color: t.textMuted,
-          ));
-
-    return SizedBox(
-      width: double.infinity,
-      child: Column(
-        crossAxisAlignment:
-            editorial ? CrossAxisAlignment.center : CrossAxisAlignment.start,
-        children: [
-          HeroMode(
-            enabled: widget.enableHero,
-            child: Hero(
-              tag: 'title_${track.videoId}',
-              child: Material(
-                type: MaterialType.transparency,
-                child: Text(
-                  track.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: editorial ? TextAlign.center : TextAlign.left,
-                  style: titleStyle,
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            editorial ? track.displayArtist.toUpperCase() : track.displayArtist,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: editorial ? TextAlign.center : TextAlign.left,
-            style: artistStyle,
-          ),
-          if (audio.lastError != null) ...[
-            const SizedBox(height: 6),
-            Text(
-              audio.lastError!,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              textAlign: editorial ? TextAlign.center : TextAlign.left,
-              style: t.monoFont(const TextStyle(
-                fontSize: 11,
-                color: Colors.redAccent,
-              )),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _stageSwitcher(Widget visualStage, AudioController audio) {
-    return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 300),
-      switchInCurve: Curves.easeOutCubic,
-      switchOutCurve: Curves.easeInCubic,
-      transitionBuilder: (child, animation) {
-        final scale = Tween<double>(begin: 0.96, end: 1.0).animate(animation);
-        return FadeTransition(
-          opacity: animation,
-          child: ScaleTransition(scale: scale, child: child),
-        );
-      },
-      child: _showLyrics
-          ? LyricsView(key: const ValueKey('lyrics'), audio: audio)
-          : visualStage,
     );
   }
 
@@ -469,22 +427,18 @@ class _NowPlayingPanelState extends State<NowPlayingPanel> {
           if (audio.eqEnabled) 'EQ',
         ].join(' • ');
 
-        return switch (style) {
-          PlayerStyle.classic => _buildClassicLayout(t, audio, track, pillText, style),
-          PlayerStyle.spatialGlass =>
-            _buildSpatialGlassLayout(t, audio, track, pillText, style),
-          PlayerStyle.editorialVinyl =>
-            _buildEditorialVinylLayout(t, audio, track, pillText, style),
-          PlayerStyle.spectrum => _buildSpectrumLayout(t, audio, track, pillText, style),
-        };
+        if (style == PlayerStyle.waves) {
+          return _buildWavesLayout(t, audio, track, pillText, style);
+        }
+        return _buildThematicLayout(t, audio, track, pillText, style);
       },
     );
   }
 
   // ---------------------------------------------------------------------------
-  // STYLE 1: CLASSIC (original tactical layout preserved intact)
+  // MODE 1: THEMATIC (12 genuinely distinct character layouts)
   // ---------------------------------------------------------------------------
-  Widget _buildClassicLayout(
+  Widget _buildThematicLayout(
     AppThemeTokens t,
     AudioController audio,
     TrackItem? track,
@@ -492,33 +446,38 @@ class _NowPlayingPanelState extends State<NowPlayingPanel> {
     PlayerStyle style,
   ) {
     return Stack(
+      fit: StackFit.expand,
       children: [
-        Positioned.fill(
-          child: _buildAmbientBackdrop(t, track?.thumbnailUrl, track?.videoId),
-        ),
+        _buildAmbientBackdrop(t, track?.thumbnailUrl, track?.videoId),
         SafeArea(
+          top: false,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+            padding: const EdgeInsets.fromLTRB(22, 8, 22, 16),
             child: Column(
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Flexible(child: _buildCodecPill(t, pillText)),
-                    _buildTopActionButtons(t, audio, style),
-                  ],
-                ),
-                const SizedBox(height: 6),
+                _buildTopBar(t, audio, pillText, style),
+                const SizedBox(height: 10),
                 Expanded(
-                  child: _stageSwitcher(_buildArtworkStage(t, audio), audio),
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 280),
+                    switchInCurve: Curves.easeOutCubic,
+                    switchOutCurve: Curves.easeInCubic,
+                    child: _showLyrics
+                        ? LyricsView(key: const ValueKey('lyrics'), audio: audio)
+                        : ThemePlayerStage(
+                            key: ValueKey('stage_${t.id.name}_${track?.videoId}'),
+                            tokens: t,
+                            audio: audio,
+                            track: track,
+                            pillText: pillText,
+                            enableHero: widget.enableHero,
+                          ),
+                  ),
                 ),
-                SizedBox(height: _showLyrics ? 8 : 14),
-                _buildTitleBlock(t, audio, track),
-                const SizedBox(height: 12),
+                const SizedBox(height: 10),
                 _buildSeekSection(t, audio, track),
                 const SizedBox(height: 12),
                 _buildPlaybackControls(t, audio, track),
-                const SizedBox(height: 6),
               ],
             ),
           ),
@@ -528,551 +487,109 @@ class _NowPlayingPanelState extends State<NowPlayingPanel> {
   }
 
   // ---------------------------------------------------------------------------
-  // STYLE 2: SPATIAL GLASS (full-bleed proportional art + floating codec pill + deck)
+  // MODE 2: IMMERSIVE WAVES (Real Android FFT + 2s auto-hide UI)
   // ---------------------------------------------------------------------------
-  Widget _buildSpatialGlassLayout(
+  Widget _buildWavesLayout(
     AppThemeTokens t,
     AudioController audio,
     TrackItem? track,
     String pillText,
     PlayerStyle style,
   ) {
-    final fullBleedArt = LayoutBuilder(
-      key: const ValueKey('spatial_art'),
-      builder: (context, constraints) {
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            if (track != null)
-              HeroMode(
-                enabled: widget.enableHero,
-                child: Hero(
-                  tag: 'art_${track.videoId}',
-                  child: CachedNetworkImage(
-                    imageUrl: track.thumbnailUrl,
-                    fit: BoxFit.cover,
-                    width: constraints.maxWidth,
-                    height: constraints.maxHeight,
-                    errorWidget: (_, _, _) => Container(
-                      color: t.surface,
-                      child: Icon(
-                        Icons.music_note_rounded,
-                        size: 76,
-                        color: t.textMuted,
-                      ),
-                    ),
-                  ),
-                ),
-              )
-            else
-              Container(
-                color: t.surface,
-                child: Icon(
-                  Icons.music_note_rounded,
-                  size: 76,
-                  color: t.primary,
-                ),
-              ),
-            // Top subtle vignette for icon legibility + bottom smooth fade into t.bg
-            DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  stops: const [0.0, 0.24, 0.65, 1.0],
-                  colors: [
-                    t.bg.withValues(alpha: 0.62),
-                    Colors.transparent,
-                    t.bg.withValues(alpha: 0.35),
-                    t.bg,
-                  ],
-                ),
-              ),
-            ),
-            // Floating frosted codec pill in bottom-left corner of the artwork
-            Positioned(
-              left: 16,
-              bottom: 14,
-              child: _buildCodecPill(t, pillText, frosted: true),
-            ),
-          ],
-        );
-      },
-    );
-
-    return Stack(
-      children: [
-        Positioned.fill(
-          child: _buildAmbientBackdrop(
-            t,
-            track?.thumbnailUrl,
-            track?.videoId,
-            topAlpha: 0.82,
-            midAlpha: 0.90,
-            bottomAlpha: 0.98,
-          ),
-        ),
-        Column(
-          children: [
-            // Proportional full-bleed top stage (artwork or synced lyrics)
-            Expanded(
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  _showLyrics
-                      ? SafeArea(
-                          bottom: false,
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 48, 16, 4),
-                            child: LyricsView(
-                              key: const ValueKey('lyrics'),
-                              audio: audio,
-                            ),
-                          ),
-                        )
-                      : AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 300),
-                          child: fullBleedArt,
-                        ),
-                  // Floating top controls over the full-bleed artwork
-                  SafeArea(
-                    bottom: false,
-                    child: Align(
-                      alignment: Alignment.topRight,
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: t.bg.withValues(alpha: 0.55),
-                            borderRadius: BorderRadius.circular(28),
-                            border: Border.all(
-                              color: t.border.withValues(alpha: 0.5),
-                            ),
-                          ),
-                          child: _buildTopActionButtons(
-                            t,
-                            audio,
-                            style,
-                            compact: true,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            // Frosted Deck bottom panel using active theme tokens
-            SafeArea(
-              top: false,
-              child: Container(
-                margin: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-                padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
-                decoration: BoxDecoration(
-                  color: t.surface.withValues(alpha: 0.86),
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(color: t.border.withValues(alpha: 0.8)),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.36),
-                      blurRadius: 24,
-                      offset: const Offset(0, 10),
-                    ),
-                  ],
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _buildTitleBlock(t, audio, track),
-                    const SizedBox(height: 10),
-                    _buildSeekSection(t, audio, track),
-                    const SizedBox(height: 10),
-                    _buildPlaybackControls(
-                      t,
-                      audio,
-                      track,
-                      roundedRectPlay: true,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  // ---------------------------------------------------------------------------
-  // STYLE 3: EDITORIAL VINYL (spinning disc + serif typography on active theme)
-  // ---------------------------------------------------------------------------
-  Widget _buildEditorialVinylLayout(
-    AppThemeTokens t,
-    AudioController audio,
-    TrackItem? track,
-    String pillText,
-    PlayerStyle style,
-  ) {
-    final vinylStage = Padding(
-      key: const ValueKey('editorial_vinyl'),
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: EditorialVinylDisc(
-        isPlaying: audio.isPlaying,
-        thumbnailUrl: track?.thumbnailUrl,
-        trackId: track?.videoId,
-        primaryColor: t.primary,
-        borderColor: t.border,
-        surfaceColor: t.surface,
-        textMutedColor: t.textMuted,
-        enableHero: widget.enableHero,
-      ),
-    );
-
-    return Stack(
-      children: [
-        Positioned.fill(
-          child: _buildAmbientBackdrop(
-            t,
-            track?.thumbnailUrl,
-            track?.videoId,
-            topAlpha: 0.84,
-            midAlpha: 0.91,
-            bottomAlpha: 0.98,
-          ),
-        ),
-        SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-            child: Column(
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Flexible(child: _buildCodecPill(t, pillText)),
-                    _buildTopActionButtons(t, audio, style),
-                  ],
-                ),
-                SizedBox(height: _showLyrics ? 4 : 8),
-                Expanded(
-                  child: _stageSwitcher(vinylStage, audio),
-                ),
-                if (!_showLyrics) ...[
-                  const SizedBox(height: 12),
-                  // Editorial divider accent
-                  Container(
-                    width: 34,
-                    height: 2,
-                    decoration: BoxDecoration(
-                      color: t.primary.withValues(alpha: 0.75),
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ],
-                SizedBox(height: _showLyrics ? 8 : 12),
-                _buildTitleBlock(t, audio, track, editorial: true),
-                const SizedBox(height: 12),
-                _buildSeekSection(t, audio, track),
-                const SizedBox(height: 12),
-                _buildPlaybackControls(t, audio, track),
-                const SizedBox(height: 6),
-              ],
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  // ---------------------------------------------------------------------------
-  // STYLE 4: SPECTRUM (symmetric mirrored visualizer + compact artwork & controls)
-  // ---------------------------------------------------------------------------
-  Widget _buildSpectrumLayout(
-    AppThemeTokens t,
-    AudioController audio,
-    TrackItem? track,
-    String pillText,
-    PlayerStyle style,
-  ) {
-    final brightAccent = Color.lerp(t.primary, Colors.white, 0.38) ?? t.primary;
-
-    final spectrumStage = LayoutBuilder(
-      key: const ValueKey('spectrum_stage'),
-      builder: (context, constraints) {
-        final vizHeight = (constraints.maxHeight * 0.72).clamp(130.0, 260.0);
-        return Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              AudioSpectrumVisualizer(
-                isPlaying: audio.isPlaying,
-                trackId: track?.videoId ?? 'idle',
-                secondaryColor: t.secondary,
-                primaryColor: t.primary,
-                brightAccentColor: brightAccent,
-                barCount: 40,
-                height: vizHeight,
-              ),
-              const SizedBox(height: 10),
-              Text(
-                audio.isPlaying ? 'ESPECTRO ACTIVO' : 'EN PAUSA',
-                style: t.monoFont(TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 2.0,
-                  color: t.textMuted.withValues(alpha: 0.7),
-                )),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-
-    return Stack(
-      children: [
-        Positioned.fill(
-          child: _buildAmbientBackdrop(
-            t,
-            track?.thumbnailUrl,
-            track?.videoId,
-            topAlpha: 0.80,
-            midAlpha: 0.89,
-            bottomAlpha: 0.97,
-          ),
-        ),
-        SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-            child: Column(
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Flexible(child: _buildCodecPill(t, pillText)),
-                    _buildTopActionButtons(t, audio, style),
-                  ],
-                ),
-                SizedBox(height: _showLyrics ? 4 : 10),
-                Expanded(
-                  child: _stageSwitcher(spectrumStage, audio),
-                ),
-                SizedBox(height: _showLyrics ? 8 : 14),
-                // Compact artwork + title/artist row below the spectrum
-                Row(
-                  children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(12),
-                      child: Container(
-                        width: 56,
-                        height: 56,
-                        color: t.surface,
-                        child: track != null
-                            ? HeroMode(
-                                enabled: widget.enableHero,
-                                child: Hero(
-                                  tag: 'art_${track.videoId}',
-                                  child: CachedNetworkImage(
-                                    imageUrl: track.thumbnailUrl,
-                                    memCacheWidth: 160,
-                                    fit: BoxFit.cover,
-                                    errorWidget: (_, _, _) => Icon(
-                                      Icons.music_note_rounded,
-                                      color: t.textMuted,
-                                    ),
-                                  ),
-                                ),
-                              )
-                            : Icon(Icons.music_note_rounded, color: t.primary),
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(child: _buildTitleBlock(t, audio, track)),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                _buildSeekSection(t, audio, track),
-                const SizedBox(height: 12),
-                _buildPlaybackControls(t, audio, track),
-                const SizedBox(height: 6),
-              ],
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildArtworkStage(AppThemeTokens t, AudioController audio) {
-    final track = audio.currentTrack;
-    final isStitchClassic = t.isStitchTheme;
-    final hasHardShadow = t.hasStitchHardShadow;
-    final isSpider = t.id == AppThemeId.spiderman;
-    final isGlowTheme = t.id == AppThemeId.batman ||
-        t.id == AppThemeId.goku ||
-        t.id == AppThemeId.nightwing ||
-        t.id == AppThemeId.catwoman ||
-        t.id == AppThemeId.wonderWoman;
-    final artRadius = isStitchClassic
-        ? t.cardRadius
-        : (t.cardRadius * 1.35).clamp(12.0, 22.0);
-    final badgeText = t.stitchPlayerBadge;
-
-    final List<BoxShadow> artShadows = hasHardShadow
-        ? [
-            BoxShadow(color: t.primary, offset: const Offset(6, 6), blurRadius: 0),
-          ]
-        : isGlowTheme
-            ? [
-                BoxShadow(
-                  color: t.primary.withValues(alpha: 0.24),
-                  blurRadius: 34,
-                  spreadRadius: 1,
-                ),
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.6),
-                  blurRadius: 28,
-                  offset: const Offset(0, 14),
-                ),
-              ]
-            : [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.52),
-                  blurRadius: 36,
-                  spreadRadius: -4,
-                  offset: const Offset(0, 18),
-                ),
-              ];
-
-    final stageBody = Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (badgeText != null) ...[
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                decoration: BoxDecoration(
-                  color: isSpider ? t.secondary : t.surface.withValues(alpha: 0.9),
-                  borderRadius: BorderRadius.circular(t.cardRadius),
-                  border: Border.all(
-                    color: isSpider ? t.border : t.border.withValues(alpha: 0.85),
-                    width: hasHardShadow ? 1.5 : 1,
-                  ),
-                ),
-                child: Text(
-                  badgeText,
-                  style: t.monoFont(TextStyle(
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1.0,
-                    color: isSpider ? t.bg : t.secondary,
-                  )),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-        ],
-        Flexible(
-          child: AnimatedScale(
-            scale: audio.isPlaying ? 1.0 : 0.94,
-            duration: const Duration(milliseconds: 340),
-            curve: Curves.easeOutCubic,
-            child: AspectRatio(
-              aspectRatio: 1,
-              child: Container(
-                constraints: const BoxConstraints(maxWidth: 330, maxHeight: 330),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(artRadius),
-                  border: Border.all(
-                    color: hasHardShadow
-                        ? t.border
-                        : isGlowTheme
-                            ? t.secondary.withValues(alpha: 0.65)
-                            : Colors.white.withValues(alpha: 0.14),
-                    width: hasHardShadow ? 2.2 : 1.2,
-                  ),
-                  boxShadow: artShadows,
-                ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(
-                    (artRadius - (hasHardShadow ? 2.0 : 0.0)).clamp(0.0, 22.0),
-                  ),
-                  child: track != null
-                      ? HeroMode(
-                          enabled: widget.enableHero,
-                          child: Hero(
-                            tag: 'art_${track.videoId}',
-                            child: CachedNetworkImage(
-                              imageUrl: track.thumbnailUrl,
-                              fit: BoxFit.cover,
-                              errorWidget: (_, _, _) => Container(
-                                color: t.surface,
-                                child: Icon(
-                                  Icons.music_note_rounded,
-                                  size: 72,
-                                  color: t.textMuted,
-                                ),
-                              ),
-                            ),
-                          ),
-                        )
-                      : Container(
-                          color: t.surface,
-                          child: Icon(
-                            Icons.music_note_rounded,
-                            size: 72,
-                            color: t.primary,
-                          ),
-                        ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-
-    if (!isStitchClassic) {
-      return Center(key: const ValueKey('artwork'), child: stageBody);
+    // Ensure timer is armed when entering Waves while already playing
+    if (_wavesControlsVisible &&
+        audio.isPlaying &&
+        !_showLyrics &&
+        (_autoHideTimer == null || !_autoHideTimer!.isActive)) {
+      _scheduleWavesAutoHide();
     }
 
-    return Center(
-      key: const ValueKey('artwork'),
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.fromLTRB(14, 12, 14, 16),
-        decoration: BoxDecoration(
-          color: t.surface.withValues(alpha: 0.72),
-          borderRadius: BorderRadius.circular(t.cardRadius),
-          border: Border.all(
-            color: t.border.withValues(alpha: hasHardShadow ? 0.95 : 0.78),
-            width: hasHardShadow ? 2.0 : 1.0,
+    final showUi = _wavesControlsVisible || _showLyrics || !audio.isPlaying;
+
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (_) => _onWavesUserInteraction(),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          _buildAmbientBackdrop(
+            t,
+            track?.thumbnailUrl,
+            track?.videoId,
+            topAlpha: 0.86,
+            midAlpha: 0.92,
+            bottomAlpha: 0.98,
           ),
-          gradient: isGlowTheme
-              ? RadialGradient(
-                  center: const Alignment(0, -0.15),
-                  radius: 0.95,
-                  colors: [
-                    t.primary.withValues(alpha: 0.16),
-                    t.surface.withValues(alpha: 0.75),
-                  ],
-                )
-              : null,
-          boxShadow: hasHardShadow
-              ? [
-                  BoxShadow(
-                    color: t.secondary,
-                    offset: const Offset(4, 4),
-                    blurRadius: 0,
+          // Fullscreen real-FFT sound waves
+          Positioned.fill(
+            child: SoundWavesVisualizer(
+              isPlaying: audio.isPlaying,
+              audioSessionId: audio.engine.androidAudioSessionId,
+              primaryColor: t.primary,
+              secondaryColor: t.secondary,
+              highlightColor: t.textPrimary,
+              backgroundColor: t.bg,
+              trackSeed: track?.videoId ?? 'waves',
+            ),
+          ),
+          // Auto-hiding overlay UI (fades completely out after 2s of inactivity while playing)
+          SafeArea(
+            top: false,
+            child: AnimatedOpacity(
+              duration: const Duration(milliseconds: 360),
+              curve: Curves.easeInOut,
+              opacity: showUi ? 1.0 : 0.0,
+              child: IgnorePointer(
+                ignoring: !showUi,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(22, 8, 22, 16),
+                  child: Column(
+                    children: [
+                      _buildTopBar(t, audio, pillText, style),
+                      const SizedBox(height: 10),
+                      Expanded(
+                        child: _showLyrics
+                            ? LyricsView(
+                                key: const ValueKey('waves_lyrics'),
+                                audio: audio,
+                              )
+                            : const SizedBox.expand(),
+                      ),
+                      if (!_showLyrics && track != null) ...[
+                        Text(
+                          track.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: t.headingFont(TextStyle(
+                            fontSize: 21,
+                            fontWeight: FontWeight.w800,
+                            color: t.textPrimary,
+                          )),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          track.displayArtist,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: t.bodyFont(TextStyle(
+                            fontSize: 13,
+                            color: t.textMuted,
+                          )),
+                        ),
+                        const SizedBox(height: 12),
+                      ],
+                      _buildSeekSection(t, audio, track),
+                      const SizedBox(height: 12),
+                      _buildPlaybackControls(t, audio, track),
+                    ],
                   ),
-                ]
-              : null,
-        ),
-        child: stageBody,
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

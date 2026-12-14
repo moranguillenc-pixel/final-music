@@ -255,9 +255,9 @@ class LyricsService {
                 : 999;
             final synced = (m['syncedLyrics'] as String?)?.trim() ?? '';
             final plain = (m['plainLyrics'] as String?)?.trim() ?? '';
-            // Only trust syncedLyrics when duration matches within <= 4s;
-            // otherwise fall back to plainLyrics (proportional auto-scroll).
-            if (synced.isNotEmpty && durDiff <= 4) return synced;
+            // Accept syncedLyrics within <= 8s (users can fine-tune via SYNC ±0.5s);
+            // otherwise fall back to plainLyrics.
+            if (synced.isNotEmpty && durDiff <= 8) return synced;
             if (plain.isNotEmpty) return plain;
           }
         } catch (e) {
@@ -387,12 +387,13 @@ class LyricsService {
         continue;
       }
 
-      // Strict sync gate: only accept syncedLyrics when |lrcDuration - trackDuration| <= 4s.
+      // Prefer syncedLyrics whenever duration matches within <= 8s
+      // (fine-tunable with SYNC ±0.5s in UI).
       final allowSynced = synced.isNotEmpty &&
-          (durationSec <= 0 || (candDur > 0 && durDiff <= 4));
+          (durationSec <= 0 || (candDur > 0 && durDiff <= 8));
       if (!allowSynced && plain.isEmpty) continue;
 
-      var score = allowSynced ? 50 : 20;
+      var score = allowSynced ? 90 : 15;
       if (durationSec > 0) {
         score += (16 - durDiff * 2);
       }
@@ -423,7 +424,7 @@ class LyricsService {
         ? (bestDur - durationSec).abs()
         : 0;
     final allowBestSynced = synced.isNotEmpty &&
-        (durationSec <= 0 || (bestDur > 0 && bestDiff <= 4));
+        (durationSec <= 0 || (bestDur > 0 && bestDiff <= 8));
     if (allowBestSynced) return synced;
     return plain.isNotEmpty ? plain : null;
   }

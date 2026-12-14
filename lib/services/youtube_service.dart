@@ -41,6 +41,20 @@ class YoutubeStreamRejectedException implements Exception {
         r.contains('inappropriate');
   }
 
+  /// True when the specific videoId is blocked, age-gated, copyright-removed,
+  /// or unplayable and should automatically fall back to an alternative upload.
+  bool get canFallbackToAlternative {
+    if (isAgeOrLoginBlocked) return true;
+    final s = status.toUpperCase();
+    final r = (reason ?? '').toLowerCase();
+    return s == 'ERROR' ||
+        s == 'UNPLAYABLE' ||
+        r.contains('copyright') ||
+        r.contains('removed') ||
+        r.contains('unavailable') ||
+        r.contains('blocked');
+  }
+
   @override
   String toString() {
     final r = (reason != null && reason!.trim().isNotEmpty)

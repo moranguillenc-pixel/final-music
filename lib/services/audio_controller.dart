@@ -1098,11 +1098,25 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
       final existingTracks = !fullSync
           ? (targetId == activePlaylistId ? allTracks : await db.loadTracks(targetId))
           : const <TrackItem>[];
-      final knownIds = existingTracks.map((t) => t.videoId).toSet();
+      final missingMetaCount = existingTracks
+          .where((t) =>
+              t.durationSeconds <= 0 ||
+              t.artist.trim().isEmpty ||
+              t.artist.trim().toLowerCase() == 'youtube music')
+          .length;
+      final effectiveFullSync = fullSync || missingMetaCount > 10;
+      if (!fullSync && effectiveFullSync) {
+        debugPrint(
+          '[CARLITOS_SYNC] Auto-upgrading to fullSync to backfill $missingMetaCount tracks with missing duration/artist',
+        );
+      }
+      final knownIds = effectiveFullSync
+          ? const <String>{}
+          : existingTracks.map((t) => t.videoId).toSet();
       final fetched = await yt.fetchPlaylistTracks(
         targetId,
         knownIds: knownIds,
-        stopOnKnownBlock: !fullSync && knownIds.isNotEmpty,
+        stopOnKnownBlock: !effectiveFullSync && knownIds.isNotEmpty,
       );
       if (!fetched.isIncremental && fetched.tracks.isEmpty) {
         return (
@@ -1250,9 +1264,9 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
             preferAacOrHls: false,
           );
         } on YoutubeStreamRejectedException catch (rej) {
-          if (!rej.isAgeOrLoginBlocked) rethrow;
+          if (!rej.canFallbackToAlternative) rethrow;
           debugPrint(
-            '[CARLITOS_AUDIO] $rej -> buscando alternativa sin bloqueo de edad',
+            '[CARLITOS_AUDIO] $rej -> buscando alternativa disponible en YouTube',
           );
           final alt = await yt.resolveAlternativeStreamForBlockedTrack(
             blockedVideoId: track.videoId,

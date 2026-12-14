@@ -10,14 +10,26 @@ class QueuePanel extends StatelessWidget {
 
   const QueuePanel({super.key, required this.audio});
 
+  String _indexLabel(AppThemeId id, int i) => switch (id) {
+        AppThemeId.rainbowSix => 'OP-${(i + 1).toString().padLeft(2, '0')}',
+        AppThemeId.farCry5 => 'A${i + 1}',
+        AppThemeId.spiderman => '#${i + 1}',
+        AppThemeId.rogue => 'X-${(i + 1).toString().padLeft(2, '0')}',
+        _ => (i + 1).toString().padLeft(2, '0'),
+      };
+
   @override
   Widget build(BuildContext context) {
     final t = AppThemeTokens.of(context);
     final upNext = audio.upNext;
-    final isStitch = t.isStitchTheme;
-    final hasHardShadow = t.hasStitchHardShadow;
-    final isSpider = t.id == AppThemeId.spiderman;
-    final isWideTrack = t.archetype == ThemeArchetype.tacticalHud || t.id == AppThemeId.rogue;
+    final isComic = t.id == AppThemeId.spiderman || t.id == AppThemeId.rogue;
+    final isEditorial = t.id == AppThemeId.blackCat ||
+        t.id == AppThemeId.floresMarchitas ||
+        t.id == AppThemeId.adaWong ||
+        t.id == AppThemeId.wonderWoman;
+    final isR6 = t.id == AppThemeId.rainbowSix;
+    final isFarCry = t.id == AppThemeId.farCry5;
+    final isGoku = t.id == AppThemeId.goku;
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 280),
@@ -26,67 +38,73 @@ class QueuePanel extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
-            margin: isStitch
-                ? const EdgeInsets.fromLTRB(14, 12, 14, 10)
-                : EdgeInsets.zero,
-            padding: isStitch
-                ? const EdgeInsets.symmetric(horizontal: 14, vertical: 10)
-                : const EdgeInsets.fromLTRB(16, 16, 16, 10),
-            decoration: isStitch
+            margin: isEditorial
+                ? EdgeInsets.zero
+                : const EdgeInsets.fromLTRB(14, 12, 14, 10),
+            padding: isEditorial
+                ? const EdgeInsets.fromLTRB(18, 16, 18, 12)
+                : const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: isEditorial
                 ? BoxDecoration(
+                    border: Border(bottom: BorderSide(color: t.border)),
+                  )
+                : BoxDecoration(
                     color: t.surface,
                     borderRadius: BorderRadius.circular(t.cardRadius),
-                    border: Border.all(
-                      color: t.border,
-                      width: hasHardShadow ? 1.8 : 1.0,
-                    ),
-                    boxShadow: hasHardShadow
+                    border: isR6
+                        ? Border(left: BorderSide(color: t.primary, width: 3.5))
+                        : Border.all(
+                            color: isComic ? Colors.black : t.border,
+                            width: isComic ? 2 : 1.0,
+                          ),
+                    boxShadow: isComic
                         ? [
                             BoxShadow(
-                              color: isSpider ? t.secondary : t.primary,
+                              color: t.id == AppThemeId.spiderman
+                                  ? t.secondary
+                                  : t.primary,
                               offset: const Offset(3, 3),
                               blurRadius: 0,
                             ),
                           ]
                         : null,
-                  )
-                : null,
+                  ),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(
-                  t.queueTitle,
-                  style: t.headingFont(TextStyle(
-                    fontSize: isStitch ? 20 : 16,
-                    fontWeight: FontWeight.w700,
-                    color: t.textPrimary,
-                    letterSpacing: isWideTrack ? 0.9 : 0,
-                  )),
+                Expanded(
+                  child: Text(
+                    isFarCry ? '${t.queueTitle} • SIDE A' : t.queueTitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.headingFont(TextStyle(
+                      fontSize: isEditorial ? 22 : 19,
+                      fontWeight: FontWeight.w700,
+                      color: t.textPrimary,
+                      letterSpacing: isR6 || isComic ? 0.9 : 0,
+                    )),
+                  ),
                 ),
+                const SizedBox(width: 8),
                 Container(
-                  padding: isStitch
-                      ? const EdgeInsets.symmetric(horizontal: 8, vertical: 3)
-                      : EdgeInsets.zero,
-                  decoration: isStitch
-                      ? BoxDecoration(
-                          color: t.surfaceHigh,
-                          borderRadius: BorderRadius.circular(t.cardRadius),
-                          border: Border.all(color: t.border.withValues(alpha: 0.7)),
-                        )
-                      : null,
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: t.surfaceHigh,
+                    borderRadius: BorderRadius.circular(t.cardRadius),
+                    border: Border.all(color: t.border.withValues(alpha: 0.7)),
+                  ),
                   child: Text(
                     '${upNext.length} en cola',
                     style: t.monoFont(TextStyle(
-                      fontSize: 11,
-                      fontWeight: isStitch ? FontWeight.w700 : FontWeight.w400,
-                      color: isStitch ? t.secondary : t.textMuted,
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w700,
+                      color: t.secondary,
                     )),
                   ),
                 ),
               ],
             ),
           ),
-          if (!isStitch) Divider(height: 1, color: t.border),
           Expanded(
             child: upNext.isEmpty
                 ? Center(
@@ -96,9 +114,9 @@ class QueuePanel extends StatelessWidget {
                     ),
                   )
                 : ReorderableListView.builder(
-                    padding: isStitch
-                        ? const EdgeInsets.fromLTRB(14, 2, 14, 12)
-                        : EdgeInsets.zero,
+                    padding: isEditorial
+                        ? const EdgeInsets.fromLTRB(16, 4, 16, 16)
+                        : const EdgeInsets.fromLTRB(14, 4, 14, 14),
                     buildDefaultDragHandles: false,
                     itemCount: upNext.length > 150 ? 150 : upNext.length,
                     onReorder: audio.reorderQueue,
@@ -108,30 +126,31 @@ class QueuePanel extends StatelessWidget {
 
                       final tile = ListTile(
                         dense: true,
-                        contentPadding: isStitch
-                            ? const EdgeInsets.symmetric(horizontal: 10, vertical: 2)
-                            : null,
+                        contentPadding: EdgeInsets.symmetric(
+                          horizontal: isEditorial ? 4 : 10,
+                          vertical: 2,
+                        ),
                         onTap: () => audio.playAt(queueIdx),
                         onLongPress: () => showTrackOptionsSheet(context, audio, track),
                         leading: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            if (isStitch) ...[
-                              SizedBox(
-                                width: 22,
-                                child: Text(
-                                  '${i + 1}'.padLeft(2, '0'),
-                                  style: t.monoFont(TextStyle(
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: i == 0 ? t.primary : t.secondary,
-                                  )),
-                                ),
+                            SizedBox(
+                              width: isR6 || t.id == AppThemeId.rogue ? 36 : 24,
+                              child: Text(
+                                _indexLabel(t.id, i),
+                                style: t.monoFont(TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  color: i == 0 ? t.primary : t.secondary,
+                                )),
                               ),
-                              const SizedBox(width: 4),
-                            ],
+                            ),
+                            const SizedBox(width: 4),
                             ClipRRect(
-                              borderRadius: BorderRadius.circular(t.cardRadius * 0.5),
+                              borderRadius: BorderRadius.circular(
+                                isEditorial ? 2 : t.cardRadius * 0.5,
+                              ),
                               child: CachedNetworkImage(
                                 imageUrl: track.thumbnailUrl,
                                 width: 38,
@@ -147,9 +166,9 @@ class QueuePanel extends StatelessWidget {
                           track.title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: t.bodyFont(TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: isStitch ? FontWeight.w600 : FontWeight.w500,
+                          style: (isEditorial ? t.headingFont : t.bodyFont)(TextStyle(
+                            fontSize: isEditorial ? 14 : 12.5,
+                            fontWeight: FontWeight.w600,
                             color: t.textPrimary,
                           )),
                         ),
@@ -157,32 +176,57 @@ class QueuePanel extends StatelessWidget {
                           track.displayArtist,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: t.bodyFont(TextStyle(fontSize: 11, color: t.textMuted)),
+                          style: (isFarCry ? t.monoFont : t.bodyFont)(TextStyle(
+                            fontSize: 11,
+                            color: t.textMuted,
+                          )),
                         ),
                         trailing: ReorderableDragStartListener(
                           index: i,
-                          child: Icon(Icons.drag_handle_rounded, size: 18, color: t.textMuted),
+                          child: Icon(
+                            Icons.drag_handle_rounded,
+                            size: 18,
+                            color: t.textMuted,
+                          ),
                         ),
                       );
 
-                      if (!isStitch) {
-                        return KeyedSubtree(
+                      if (isEditorial) {
+                        return Container(
                           key: ValueKey('${track.videoId}_$queueIdx'),
+                          decoration: BoxDecoration(
+                            border: Border(
+                              bottom: BorderSide(
+                                color: t.border.withValues(alpha: 0.55),
+                              ),
+                            ),
+                          ),
                           child: tile,
                         );
                       }
 
-                      return Container(
+                      Widget card = Container(
                         key: ValueKey('${track.videoId}_$queueIdx'),
                         margin: const EdgeInsets.only(bottom: 8),
                         decoration: BoxDecoration(
                           color: t.surface,
                           borderRadius: BorderRadius.circular(t.cardRadius),
-                          border: Border.all(
-                            color: i == 0 ? t.primary : t.border.withValues(alpha: 0.75),
-                            width: hasHardShadow ? 1.4 : 1.0,
-                          ),
-                          boxShadow: hasHardShadow
+                          border: isR6 || isGoku
+                              ? Border(
+                                  left: BorderSide(
+                                    color: i == 0 ? t.primary : t.border,
+                                    width: i == 0 ? 3.5 : 1.5,
+                                  ),
+                                )
+                              : Border.all(
+                                  color: isComic
+                                      ? Colors.black
+                                      : (i == 0
+                                          ? t.primary
+                                          : t.border.withValues(alpha: 0.75)),
+                                  width: isComic ? 1.8 : 1.0,
+                                ),
+                          boxShadow: isComic
                               ? [
                                   BoxShadow(
                                     color: (i == 0 ? t.primary : t.secondary)
@@ -195,6 +239,15 @@ class QueuePanel extends StatelessWidget {
                         ),
                         child: tile,
                       );
+
+                      if (t.id == AppThemeId.spiderman && i < 6) {
+                        card = Transform.rotate(
+                          key: ValueKey('${track.videoId}_$queueIdx'),
+                          angle: i.isEven ? -0.008 : 0.008,
+                          child: card,
+                        );
+                      }
+                      return card;
                     },
                   ),
           ),
