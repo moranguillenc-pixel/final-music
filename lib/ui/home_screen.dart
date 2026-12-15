@@ -7,6 +7,7 @@ import '../theme/app_themes.dart';
 import 'widgets/animated_eq_bars.dart';
 import 'widgets/eq_sheet.dart';
 import 'widgets/home_tab.dart';
+import 'widgets/immersion_backdrop.dart';
 import 'widgets/now_playing_panel.dart';
 import 'widgets/playlist_panel.dart';
 import 'widgets/queue_panel.dart';
@@ -57,13 +58,14 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return Scaffold(
       backgroundColor: t.bg,
+      extendBodyBehindAppBar: false,
       appBar: PreferredSize(
         preferredSize: const Size.fromHeight(48),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           decoration: BoxDecoration(
-            color: t.surfaceLow,
-            border: Border(bottom: BorderSide(color: t.border)),
+            color: t.surfaceLow.withValues(alpha: 0.88),
+            border: Border(bottom: BorderSide(color: t.border.withValues(alpha: 0.65))),
           ),
           child: SafeArea(
             bottom: false,
@@ -128,26 +130,31 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ),
       ),
-      body: Column(
-        children: [
-          AnimatedBuilder(
-            animation: widget.audio,
-            builder: (_, _) => widget.audio.remoteHandoff != null
-                ? _buildHandoffBanner(t)
-                : const SizedBox.shrink(),
-          ),
-          Expanded(
-            child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 350),
-              switchInCurve: Curves.easeOutCubic,
-              switchOutCurve: Curves.easeInCubic,
-              child: KeyedSubtree(
-                key: ValueKey(t.id),
-                child: isDesktop ? _buildDesktopBody(t, width) : _buildMobileBody(t),
+      body: ImmersionBackdrop(
+        tokens: t,
+        settings: widget.settings,
+        audio: widget.audio,
+        child: Column(
+          children: [
+            AnimatedBuilder(
+              animation: widget.audio,
+              builder: (_, _) => widget.audio.remoteHandoff != null
+                  ? _buildHandoffBanner(t)
+                  : const SizedBox.shrink(),
+            ),
+            Expanded(
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 350),
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                child: KeyedSubtree(
+                  key: ValueKey(t.id),
+                  child: isDesktop ? _buildDesktopBody(t, width) : _buildMobileBody(t),
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
       bottomNavigationBar: isDesktop ? null : _buildMobileBottomBar(t),
     );
@@ -686,92 +693,127 @@ class _HomeScreenState extends State<HomeScreen> {
                   }
                 },
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  margin: const EdgeInsets.fromLTRB(12, 4, 12, 8),
                   decoration: BoxDecoration(
-                    color: t.surface,
-                    border: Border(top: BorderSide(color: t.border)),
+                    color: t.surface.withValues(alpha: 0.90),
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(
+                      color: t.primary.withValues(alpha: 0.42),
+                      width: 1.0,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.42),
+                        blurRadius: 18,
+                        offset: const Offset(0, 6),
+                      ),
+                    ],
                   ),
-                  child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 350),
-                    switchInCurve: Curves.easeOutCubic,
-                    child: Row(
-                      key: ValueKey(track.videoId),
-                      children: [
-                        Hero(
-                          tag: 'cover_${track.videoId}',
-                          child: wrapThemeShape(
-                            t,
-                            cut: 7,
-                            child: CachedNetworkImage(
-                              imageUrl: track.thumbnailUrl,
-                              width: 42,
-                              height: 42,
-                              memCacheWidth: 96,
-                              memCacheHeight: 96,
-                              fit: BoxFit.cover,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                  clipBehavior: Clip.antiAlias,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      // Live top progress line
+                      ValueListenableBuilder<Duration>(
+                        valueListenable: widget.audio.positionNotifier,
+                        builder: (_, pos, _) {
+                          final totalMs = widget.audio.duration.inMilliseconds;
+                          final frac = totalMs > 0
+                              ? (pos.inMilliseconds / totalMs).clamp(0.0, 1.0)
+                              : 0.0;
+                          return LinearProgressIndicator(
+                            value: frac,
+                            minHeight: 2.2,
+                            backgroundColor: t.textMuted.withValues(alpha: 0.16),
+                            valueColor: AlwaysStoppedAnimation<Color>(t.primary),
+                          );
+                        },
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                        child: AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 350),
+                          switchInCurve: Curves.easeOutCubic,
+                          child: Row(
+                            key: ValueKey(track.videoId),
                             children: [
-                              Row(
-                                children: [
-                                  if (widget.audio.isPlaying) ...[
-                                    MicroEqualizer(
-                                      isPlaying: widget.audio.isPlaying,
-                                      color: t.primary,
-                                      width: 12,
-                                      height: 10,
-                                      barCount: 3,
-                                    ),
-                                    const SizedBox(width: 6),
-                                  ],
-                                  Expanded(
-                                    child: Hero(
-                                      tag: 'title_${track.videoId}',
-                                      child: Material(
-                                        type: MaterialType.transparency,
-                                        child: Text(
-                                          track.title,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: t.bodyFont(TextStyle(
-                                            fontSize: 13,
-                                            fontWeight: FontWeight.w600,
-                                            color: t.textPrimary,
-                                          )),
-                                        ),
-                                      ),
-                                    ),
+                              Hero(
+                                tag: 'cover_${track.videoId}',
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(10),
+                                  child: CachedNetworkImage(
+                                    imageUrl: track.thumbnailUrl,
+                                    width: 42,
+                                    height: 42,
+                                    memCacheWidth: 96,
+                                    memCacheHeight: 96,
+                                    fit: BoxFit.cover,
                                   ),
-                                ],
+                                ),
                               ),
-                              Text(
-                                track.displayArtist,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: t.bodyFont(TextStyle(fontSize: 11, color: t.textMuted)),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        if (widget.audio.isPlaying) ...[
+                                          MicroEqualizer(
+                                            isPlaying: widget.audio.isPlaying,
+                                            color: t.primary,
+                                            width: 12,
+                                            height: 10,
+                                            barCount: 3,
+                                          ),
+                                          const SizedBox(width: 6),
+                                        ],
+                                        Expanded(
+                                          child: Hero(
+                                            tag: 'title_${track.videoId}',
+                                            child: Material(
+                                              type: MaterialType.transparency,
+                                              child: Text(
+                                                track.title,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: t.bodyFont(TextStyle(
+                                                  fontSize: 13,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: t.textPrimary,
+                                                )),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    Text(
+                                      track.displayArtist,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: t.bodyFont(TextStyle(fontSize: 11, color: t.textMuted)),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              IconButton(
+                                onPressed: widget.audio.togglePlayPause,
+                                icon: AnimatedPlayPauseIcon(
+                                  isPlaying: widget.audio.isPlaying,
+                                  color: t.primary,
+                                  size: 26,
+                                ),
+                              ),
+                              IconButton(
+                                onPressed: widget.audio.next,
+                                icon: Icon(Icons.skip_next_rounded, color: t.textPrimary),
                               ),
                             ],
                           ),
                         ),
-                        IconButton(
-                          onPressed: widget.audio.togglePlayPause,
-                          icon: AnimatedPlayPauseIcon(
-                            isPlaying: widget.audio.isPlaying,
-                            color: t.primary,
-                            size: 26,
-                          ),
-                        ),
-                        IconButton(
-                          onPressed: widget.audio.next,
-                          icon: Icon(Icons.skip_next_rounded, color: t.textPrimary),
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
               );
@@ -834,8 +876,8 @@ class _HomeScreenState extends State<HomeScreen> {
         }),
       ),
       child: NavigationBar(
-        backgroundColor: t.surfaceLow,
-        indicatorColor: t.primary.withValues(alpha: 0.2),
+        backgroundColor: t.surfaceLow.withValues(alpha: 0.90),
+        indicatorColor: t.primary.withValues(alpha: 0.22),
         indicatorShape: t.shape != ThemeShape.rounded
             ? themedShapeBorder(t, cut: 8)
             : null,

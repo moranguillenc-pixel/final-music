@@ -71,6 +71,173 @@ class SettingsScreen extends StatelessWidget {
             ),
             const SizedBox(height: 18),
 
+            // Section: Estudio Visual (Personalización en vivo)
+            _sectionHeader(t, 'ESTUDIO VISUAL'),
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: t.surface.withValues(alpha: 0.85),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: t.border.withValues(alpha: 0.8)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Fondo global de la app',
+                    style: t.bodyFont(TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: t.textPrimary,
+                    )),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: BackdropMode.values.map((m) {
+                      final active = settings.backdropMode == m;
+                      return ChoiceChip(
+                        label: Text(m.label),
+                        selected: active,
+                        selectedColor: t.primary.withValues(alpha: 0.28),
+                        labelStyle: t.monoFont(TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: active ? t.primary : t.textPrimary,
+                        )),
+                        side: BorderSide(
+                          color: active ? t.primary : t.border,
+                        ),
+                        onSelected: (_) => settings.setBackdropMode(m),
+                      );
+                    }).toList(),
+                  ),
+                  if (settings.backdropMode == BackdropMode.character &&
+                      t.galleryAssets.length > 1) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      'Foto favorita de ${t.name}',
+                      style: t.bodyFont(TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: t.textMuted,
+                      )),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: List.generate(t.galleryAssets.length, (idx) {
+                        final selected = settings.bannerSlotIndex == idx;
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 10),
+                          child: InkWell(
+                            onTap: () => settings.setBannerSlotIndex(idx),
+                            borderRadius: BorderRadius.circular(10),
+                            child: Container(
+                              width: 56,
+                              height: 56,
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: selected ? t.primary : t.border,
+                                  width: selected ? 2.4 : 1,
+                                ),
+                              ),
+                              clipBehavior: Clip.antiAlias,
+                              child: Image.asset(
+                                t.galleryAssets[idx],
+                                fit: BoxFit.cover,
+                                alignment: const Alignment(0, -0.55),
+                                cacheWidth: 160,
+                              ),
+                            ),
+                          ),
+                        );
+                      }),
+                    ),
+                  ],
+                  if (settings.backdropMode != BackdropMode.dark) ...[
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Opacidad fondo',
+                            style: t.bodyFont(TextStyle(fontSize: 11.5, color: t.textMuted)),
+                          ),
+                        ),
+                        Text(
+                          '${(settings.backdropOpacity * 100).round()}%',
+                          style: t.monoFont(TextStyle(fontSize: 11, color: t.secondary)),
+                        ),
+                      ],
+                    ),
+                    Slider(
+                      value: settings.backdropOpacity,
+                      min: 0.0,
+                      max: 0.85,
+                      activeColor: t.primary,
+                      onChanged: settings.setBackdropOpacity,
+                    ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Blur fondo',
+                            style: t.bodyFont(TextStyle(fontSize: 11.5, color: t.textMuted)),
+                          ),
+                        ),
+                        Text(
+                          '${settings.backdropBlur.round()} px',
+                          style: t.monoFont(TextStyle(fontSize: 11, color: t.secondary)),
+                        ),
+                      ],
+                    ),
+                    Slider(
+                      value: settings.backdropBlur,
+                      min: 0.0,
+                      max: 24.0,
+                      activeColor: t.primary,
+                      onChanged: settings.setBackdropBlur,
+                    ),
+                  ],
+                  const SizedBox(height: 8),
+                  Text(
+                    'Encuadre del Reproductor',
+                    style: t.bodyFont(TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: t.textPrimary,
+                    )),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: PlayerFrameMode.values.map((m) {
+                      final active = settings.playerFrameMode == m;
+                      return ChoiceChip(
+                        label: Text(m.label),
+                        selected: active,
+                        selectedColor: t.primary.withValues(alpha: 0.28),
+                        labelStyle: t.monoFont(TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: active ? t.primary : t.textPrimary,
+                        )),
+                        side: BorderSide(
+                          color: active ? t.primary : t.border,
+                        ),
+                        onSelected: (_) => settings.setPlayerFrameMode(m),
+                      );
+                    }).toList(),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 22),
+
             // Section: Apariencia y Temas
             _sectionHeader(t, 'APARIENCIA Y TEMAS'),
             const SizedBox(height: 10),

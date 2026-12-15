@@ -8,6 +8,7 @@ import '../../models/track_item.dart';
 import '../../services/audio_controller.dart';
 import '../../services/settings_controller.dart';
 import '../../theme/app_themes.dart';
+import 'clean_player_stage.dart';
 import 'eq_sheet.dart';
 import 'lyrics_view.dart';
 import 'sound_waves_visualizer.dart';
@@ -495,14 +496,25 @@ class _NowPlayingPanelState extends State<NowPlayingPanel> {
                     switchOutCurve: Curves.easeInCubic,
                     child: _showLyrics
                         ? LyricsView(key: const ValueKey('lyrics'), audio: audio)
-                        : ThemePlayerStage(
-                            key: ValueKey('stage_${t.id.name}_${track?.videoId}'),
-                            tokens: t,
-                            audio: audio,
-                            track: track,
-                            pillText: pillText,
-                            enableHero: widget.enableHero,
-                          ),
+                        : audio.settings.playerFrameMode == PlayerFrameMode.thematic
+                            ? ThemePlayerStage(
+                                key: ValueKey('stage_${t.id.name}_${track?.videoId}'),
+                                tokens: t,
+                                audio: audio,
+                                track: track,
+                                pillText: pillText,
+                                enableHero: widget.enableHero,
+                              )
+                            : CleanPlayerStage(
+                                key: ValueKey(
+                                  'clean_${audio.settings.playerFrameMode.name}_${track?.videoId}',
+                                ),
+                                tokens: t,
+                                audio: audio,
+                                track: track,
+                                frameMode: audio.settings.playerFrameMode,
+                                enableHero: widget.enableHero,
+                              ),
                   ),
                 ),
                 const SizedBox(height: 10),

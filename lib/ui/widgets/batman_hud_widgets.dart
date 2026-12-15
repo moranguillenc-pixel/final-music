@@ -208,323 +208,219 @@ class BatmanHomeHero extends StatelessWidget {
     final imgs = t.galleryAssets;
     final track = audio.currentTrack;
 
-    return ThemedShapeContainer(
-      tokens: t,
-      cut: 16,
-      color: t.surface,
-      borderColor: t.secondary.withValues(alpha: 0.55),
-      borderWidth: 1.4,
-      padding: const EdgeInsets.all(14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Top telemetry header
-          Row(
-            children: [
-              Container(
-                width: 7,
-                height: 7,
-                decoration: BoxDecoration(
-                  color: audio.isPlaying ? t.primary : t.secondary,
-                  shape: BoxShape.circle,
-                ),
-              ),
-              const SizedBox(width: 7),
-              Expanded(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    audio.isPlaying
-                        ? 'BATCOMPUTER // ACTIVE'
-                        : 'BATCOMPUTER // STANDBY',
-                    maxLines: 1,
-                    style: t.monoFont(TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 1.1,
-                      color: t.secondary,
-                    )),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                '40.7°N GOTHAM',
-                style: t.monoFont(TextStyle(
-                  fontSize: 9.5,
-                  color: t.textMuted,
-                )),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-
-          // Main Bat-Visor frame + live radar badge
-          ClipPath(
-            clipper: const ChamferClipper(cut: 18, allCorners: true),
-            child: SizedBox(
-              height: 210,
-              width: double.infinity,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  if (imgs.isNotEmpty)
-                    Image.asset(
-                      imgs[0],
-                      fit: BoxFit.cover,
-                      alignment: const Alignment(0, -0.68),
-                      cacheWidth: 900,
-                    ),
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        stops: const [0.0, 0.5, 1.0],
-                        colors: [
-                          t.bg.withValues(alpha: 0.20),
-                          t.bg.withValues(alpha: 0.42),
-                          t.bg.withValues(alpha: 0.94),
-                        ],
-                      ),
-                    ),
-                  ),
-                  // Corner HUD bracket accents
-                  Positioned(
-                    top: 10,
-                    right: 10,
-                    child: Container(
-                      padding: const EdgeInsets.all(6),
-                      decoration: ShapeDecoration(
-                        color: t.bg.withValues(alpha: 0.78),
-                        shape: DiagonalChamferBorder(
-                          cut: 8,
-                          side: BorderSide(color: t.secondary.withValues(alpha: 0.7)),
-                        ),
-                      ),
-                      child: BatmanRadarSweep(
-                        isPlaying: audio.isPlaying,
-                        primaryColor: t.primary,
-                        secondaryColor: t.secondary,
-                        size: 46,
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    left: 14,
-                    right: 14,
-                    bottom: 12,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          t.heroTag,
-                          style: t.monoFont(TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 1.4,
-                            color: t.primary,
-                          )),
-                        ),
-                        const SizedBox(height: 2),
-                        // Never truncates: scales down cleanly if narrow
-                        FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: Alignment.centerLeft,
-                          child: Text(
-                            t.heroTitle,
-                            style: t.headingFont(TextStyle(
-                              fontSize: 34,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 1.8,
-                              height: 1.02,
-                              color: t.textPrimary,
-                            )),
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        Text(
-                          track != null
-                              ? 'EN COLA: ${track.title}'
-                              : '${audio.allTracks.length} PISTAS EN ARCHIVO',
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: t.monoFont(TextStyle(
-                            fontSize: 10.5,
-                            color: t.textPrimary.withValues(alpha: 0.85),
-                          )),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 10),
-
-          // Dual evidence monitors (batman_02 & batman_03)
-          if (imgs.length >= 3)
-            Row(
-              children: [
-                Expanded(
-                  child: _evidenceMonitor(
-                    t,
-                    asset: imgs[1],
-                    tag: 'CAM-02 // ROOFTOP',
-                    accent: t.secondary,
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: _evidenceMonitor(
-                    t,
-                    asset: imgs[2],
-                    tag: 'CAM-03 // KNIGHT',
-                    accent: t.primary,
-                  ),
-                ),
-              ],
-            ),
-          const SizedBox(height: 12),
-
-          // Angular action buttons (>=48dp touch targets)
-          Row(
-            children: [
-              Expanded(
-                flex: 3,
-                child: TactileInteractive(
-                  onTap: onPlayToggle,
-                  pressedScale: t.motion.pressedScale,
-                  duration: t.motion.duration,
-                  curve: t.motion.curve,
-                  builder: (_, pressed, _) => Container(
-                    height: 48,
-                    alignment: Alignment.center,
-                    decoration: ShapeDecoration(
-                      color: pressed
-                          ? t.primary.withValues(alpha: 0.86)
-                          : t.primary,
-                      shape: const DiagonalChamferBorder(cut: 11),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        AnimatedPlayPauseIcon(
-                          isPlaying: audio.isPlaying,
-                          size: 22,
-                          color: t.bg,
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          audio.isPlaying ? 'PAUSAR' : 'REPRODUCIR',
-                          style: t.monoFont(TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 1.0,
-                            color: t.bg,
-                          )),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                flex: 2,
-                child: TactileInteractive(
-                  onTap: onShuffle,
-                  pressedScale: t.motion.pressedScale,
-                  duration: t.motion.duration,
-                  curve: t.motion.curve,
-                  builder: (_, pressed, _) => Container(
-                    height: 48,
-                    alignment: Alignment.center,
-                    decoration: ShapeDecoration(
-                      color: pressed ? t.surfaceHigh : t.surfaceLow,
-                      shape: DiagonalChamferBorder(
-                        cut: 11,
-                        side: BorderSide(color: t.secondary, width: 1.3),
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          audio.isCurrentQueueLocked
-                              ? Icons.lock_rounded
-                              : Icons.shuffle_rounded,
-                          size: 18,
-                          color: t.secondary,
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          audio.isCurrentQueueLocked ? 'FIJA' : 'MEZCLAR',
-                          style: t.monoFont(TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.8,
-                            color: t.textPrimary,
-                          )),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ],
+    // Portada de Cine centrada (sin maya / sin cajas pesadas) — Rojo Sangre & Blanco Hueso
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(24),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.55),
+            blurRadius: 28,
+            offset: const Offset(0, 12),
           ),
         ],
       ),
-    );
-  }
-
-  Widget _evidenceMonitor(
-    AppThemeTokens t, {
-    required String asset,
-    required String tag,
-    required Color accent,
-  }) {
-    return ClipPath(
-      clipper: const ChamferClipper(cut: 10),
+      clipBehavior: Clip.antiAlias,
       child: SizedBox(
-        height: 92,
+        height: 318,
+        width: double.infinity,
         child: Stack(
           fit: StackFit.expand,
           children: [
-            Image.asset(
-              asset,
-              fit: BoxFit.cover,
-              alignment: const Alignment(0, -0.58),
-              cacheWidth: 480,
-            ),
+            if (imgs.isNotEmpty)
+              Image.asset(
+                imgs[0],
+                fit: BoxFit.cover,
+                alignment: const Alignment(0, -0.58),
+                cacheWidth: 900,
+              ),
+            // Deep obsidian-to-blood cinema vignette
             DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
+                  stops: const [0.0, 0.38, 0.72, 1.0],
                   colors: [
+                    t.bg.withValues(alpha: 0.32),
                     Colors.transparent,
-                    t.bg.withValues(alpha: 0.86),
+                    t.bg.withValues(alpha: 0.80),
+                    t.bg.withValues(alpha: 0.96),
                   ],
                 ),
               ),
             ),
+            // Subtle top crimson status badge
             Positioned(
-              left: 8,
-              right: 8,
-              bottom: 6,
-              child: Text(
-                tag,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: t.monoFont(TextStyle(
-                  fontSize: 9,
-                  fontWeight: FontWeight.w700,
-                  color: accent,
-                )),
+              top: 14,
+              left: 14,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: t.bg.withValues(alpha: 0.76),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: t.primary.withValues(alpha: 0.65),
+                    width: 1.0,
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 6,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        color: t.primary,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      audio.isPlaying ? 'GOTHAM // LIVE' : t.heroTag,
+                      style: t.monoFont(TextStyle(
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 1.2,
+                        color: t.secondary,
+                      )),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            // Centered poster title & clean pill buttons
+            Positioned(
+              left: 18,
+              right: 18,
+              bottom: 18,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      t.heroTitle,
+                      textAlign: TextAlign.center,
+                      style: t.headingFont(TextStyle(
+                        fontSize: 40,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 3.2,
+                        height: 0.96,
+                        color: t.secondary,
+                        shadows: [
+                          Shadow(
+                            color: t.primary.withValues(alpha: 0.55),
+                            offset: const Offset(0, 3),
+                            blurRadius: 14,
+                          ),
+                        ],
+                      )),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    track != null
+                        ? track.title
+                        : '${audio.allTracks.length} pistas en archivo',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: t.bodyFont(TextStyle(
+                      fontSize: 12.5,
+                      color: t.textMuted,
+                    )),
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      TactileInteractive(
+                        onTap: onPlayToggle,
+                        pressedScale: t.motion.pressedScale,
+                        duration: t.motion.duration,
+                        curve: t.motion.curve,
+                        builder: (_, pressed, _) => Container(
+                          height: 48,
+                          padding: const EdgeInsets.symmetric(horizontal: 26),
+                          decoration: BoxDecoration(
+                            color: pressed
+                                ? t.primary.withValues(alpha: 0.85)
+                                : t.primary,
+                            borderRadius: BorderRadius.circular(999),
+                            boxShadow: [
+                              BoxShadow(
+                                color: t.primary.withValues(alpha: 0.35),
+                                blurRadius: 14,
+                                offset: const Offset(0, 4),
+                              ),
+                            ],
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              AnimatedPlayPauseIcon(
+                                isPlaying: audio.isPlaying,
+                                size: 22,
+                                color: t.secondary,
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                audio.isPlaying ? 'Pausar' : 'Reproducir',
+                                style: t.bodyFont(TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: t.secondary,
+                                )),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      TactileInteractive(
+                        onTap: onShuffle,
+                        pressedScale: t.motion.pressedScale,
+                        duration: t.motion.duration,
+                        curve: t.motion.curve,
+                        builder: (_, pressed, _) => Container(
+                          height: 48,
+                          padding: const EdgeInsets.symmetric(horizontal: 18),
+                          decoration: BoxDecoration(
+                            color: (pressed ? t.surfaceHigh : t.bg)
+                                .withValues(alpha: 0.78),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: t.secondary.withValues(alpha: 0.55),
+                              width: 1.1,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                audio.isCurrentQueueLocked
+                                    ? Icons.lock_rounded
+                                    : Icons.shuffle_rounded,
+                                size: 17,
+                                color: t.secondary,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                audio.isCurrentQueueLocked ? 'Fija' : 'Mezclar',
+                                style: t.bodyFont(TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: t.secondary,
+                                )),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ),
           ],
