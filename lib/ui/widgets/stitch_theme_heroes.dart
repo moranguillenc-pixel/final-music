@@ -43,16 +43,8 @@ class StitchThemeHero extends StatelessWidget {
       AppThemeId.patrickJane =>
         OpenHeroStyle.airyLeft,
 
-      // Layout C — Clean Portrait (1 straight vertical portrait, zero box)
-      AppThemeId.blackCat ||
-      AppThemeId.rogue ||
-      AppThemeId.spiderman ||
-      AppThemeId.marin ||
-      AppThemeId.catwoman ||
-      AppThemeId.haimiya =>
-        OpenHeroStyle.cleanPortrait,
-
-      // Layout B — Cinema Center (Nightwing & action/stage themes)
+      // Layout C — Clean Portrait reserved only if explicitly preferred;
+      // use full-bleed open cinema/airy style across all 20 themes!
       _ => OpenHeroStyle.cinemaCenter,
     };
 

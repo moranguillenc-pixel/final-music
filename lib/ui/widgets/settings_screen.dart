@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import '../../services/audio_controller.dart';
@@ -233,6 +235,133 @@ class SettingsScreen extends StatelessWidget {
                       );
                     }).toList(),
                   ),
+                  const SizedBox(height: 14),
+                  Divider(color: t.border.withValues(alpha: 0.6), height: 1),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Mi Galería Visual (${settings.customGalleryPaths.length})',
+                          style: t.bodyFont(TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: t.textPrimary,
+                          )),
+                        ),
+                      ),
+                      if (settings.customGalleryPaths.isNotEmpty)
+                        TextButton(
+                          onPressed: settings.clearCustomGallery,
+                          style: TextButton.styleFrom(
+                            foregroundColor: Colors.redAccent,
+                            minimumSize: Size.zero,
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          child: const Text('Vaciar', style: TextStyle(fontSize: 11.5)),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Elige 10, 20 o más fotos de tu galería (Pinterest) para reemplazar las portadas de YouTube en el Reproductor.',
+                    style: t.bodyFont(TextStyle(fontSize: 11, color: t.textMuted)),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      ElevatedButton.icon(
+                        onPressed: () async {
+                          final added = await settings.pickAndAddCustomGalleryImages();
+                          if (added > 0 && context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text('$added foto(s) agregadas a Mi Galería Visual'),
+                                behavior: SnackBarBehavior.floating,
+                              ),
+                            );
+                          }
+                        },
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: t.primary,
+                          foregroundColor: t.primary.computeLuminance() > 0.45
+                              ? Colors.black
+                              : Colors.white,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        icon: const Icon(Icons.add_photo_alternate_rounded, size: 18),
+                        label: const Text(
+                          'Agregar fotos',
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (settings.customGalleryPaths.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      height: 68,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: settings.customGalleryPaths.length,
+                        separatorBuilder: (_, _) => const SizedBox(width: 8),
+                        itemBuilder: (_, idx) {
+                          final path = settings.customGalleryPaths[idx];
+                          return Stack(
+                            children: [
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(10),
+                                child: Image.file(
+                                  File(path),
+                                  width: 54,
+                                  height: 68,
+                                  fit: BoxFit.cover,
+                                  alignment: const Alignment(0, -0.35),
+                                  cacheWidth: 140,
+                                ),
+                              ),
+                              Positioned(
+                                top: 2,
+                                right: 2,
+                                child: InkWell(
+                                  onTap: () => settings.removeCustomGalleryImage(idx),
+                                  child: Container(
+                                    width: 18,
+                                    height: 18,
+                                    decoration: BoxDecoration(
+                                      color: Colors.black.withValues(alpha: 0.72),
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: const Icon(Icons.close_rounded,
+                                        size: 12, color: Colors.white),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          );
+                        },
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      activeThumbColor: t.primary,
+                      title: Text(
+                        'Usar mis fotos en Reproductor',
+                        style: t.bodyFont(TextStyle(fontSize: 12, color: t.textPrimary)),
+                      ),
+                      subtitle: Text(
+                        'Cada canción mantiene su foto asignada',
+                        style: t.bodyFont(TextStyle(fontSize: 10.5, color: t.textMuted)),
+                      ),
+                      value: settings.useCustomGalleryForArt,
+                      onChanged: settings.setUseCustomGalleryForArt,
+                    ),
+                  ],
                 ],
               ),
             ),

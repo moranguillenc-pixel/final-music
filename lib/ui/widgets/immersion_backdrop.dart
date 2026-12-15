@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:ui';
 
 import 'package:cached_network_image/cached_network_image.dart';
@@ -8,9 +9,8 @@ import '../../services/settings_controller.dart';
 import '../../theme/app_themes.dart';
 
 /// Global immersion backdrop wrapping the entire app scaffold.
-/// Uses the active character banner or current track cover with adjustable
-/// opacity/blur and a strong contrast scrim so top pills and text always stay
-/// legible (>= 4.5:1) even at 80% opacity and 0px blur.
+/// Supports Character banners, the user's custom Pinterest gallery, or the
+/// current track cover with strong top/bottom contrast scrims.
 class ImmersionBackdrop extends StatelessWidget {
   final AppThemeTokens tokens;
   final SettingsController settings;
@@ -38,7 +38,9 @@ class ImmersionBackdrop extends StatelessWidget {
         final assets = tokens.galleryAssets;
         final slotIdx = settings.bannerSlotIndex.clamp(0, assets.isEmpty ? 0 : assets.length - 1);
         final characterAsset = assets.isNotEmpty ? assets[slotIdx] : (tokens.bannerAsset ?? '');
-        final coverUrl = audio.currentTrack?.thumbnailUrl;
+        final track = audio.currentTrack;
+        final coverUrl = track?.thumbnailUrl;
+        final customPath = settings.customArtForTrack(track?.videoId);
 
         Widget fallbackLayer() => characterAsset.isNotEmpty
             ? Image.asset(
@@ -50,7 +52,17 @@ class ImmersionBackdrop extends StatelessWidget {
             : ColoredBox(color: tokens.bg);
 
         Widget imageLayer;
-        if (mode == BackdropMode.cover && coverUrl != null && coverUrl.isNotEmpty) {
+        if (mode == BackdropMode.gallery &&
+            customPath != null &&
+            File(customPath).existsSync()) {
+          imageLayer = Image.file(
+            File(customPath),
+            fit: BoxFit.cover,
+            alignment: const Alignment(0, -0.35),
+            cacheWidth: 720,
+            errorBuilder: (_, _, _) => fallbackLayer(),
+          );
+        } else if (mode == BackdropMode.cover && coverUrl != null && coverUrl.isNotEmpty) {
           imageLayer = CachedNetworkImage(
             imageUrl: coverUrl,
             fit: BoxFit.cover,
@@ -71,7 +83,12 @@ class ImmersionBackdrop extends StatelessWidget {
           );
         }
 
-        final subtlePattern = _patternPainterFor(tokens);
+        // Halftone dots removed from Rogue/Spider-Man/Marin per user request.
+        final subtlePattern = switch (tokens.id) {
+          AppThemeId.blackCat || AppThemeId.haimiya =>
+            _FilmScanlinePainter(color: tokens.primary.withValues(alpha: 0.05)),
+          _ => null,
+        };
 
         return Stack(
           fit: StackFit.expand,
@@ -83,7 +100,6 @@ class ImmersionBackdrop extends StatelessWidget {
                 child: imageLayer,
               ),
             ),
-            // High-contrast top/bottom vignette scrim (keeps pills & text crisp)
             IgnorePointer(
               child: DecoratedBox(
                 decoration: BoxDecoration(
@@ -92,16 +108,15 @@ class ImmersionBackdrop extends StatelessWidget {
                     end: Alignment.bottomCenter,
                     stops: const [0.0, 0.22, 0.56, 1.0],
                     colors: [
+                      tokens.bg.withValues(alpha: 0.70),
+                      tokens.bg.withValues(alpha: 0.34),
                       tokens.bg.withValues(alpha: 0.72),
-                      tokens.bg.withValues(alpha: 0.36),
-                      tokens.bg.withValues(alpha: 0.74),
                       tokens.bg.withValues(alpha: 0.96),
                     ],
                   ),
                 ),
               ),
             ),
-            // Subtle character-specific overlay texture (NO mesh/grid for Batman)
             if (subtlePattern != null)
               IgnorePointer(
                 child: RepaintBoundary(
@@ -114,36 +129,6 @@ class ImmersionBackdrop extends StatelessWidget {
       },
     );
   }
-
-  CustomPainter? _patternPainterFor(AppThemeTokens t) {
-    return switch (t.id) {
-      AppThemeId.rogue || AppThemeId.spiderman || AppThemeId.marin =>
-        _HalftoneDotPainter(color: t.secondary.withValues(alpha: 0.08)),
-      AppThemeId.blackCat || AppThemeId.haimiya =>
-        _FilmScanlinePainter(color: t.primary.withValues(alpha: 0.055)),
-      _ => null,
-    };
-  }
-}
-
-class _HalftoneDotPainter extends CustomPainter {
-  final Color color;
-  const _HalftoneDotPainter({required this.color});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final p = Paint()..color = color;
-    const step = 18.0;
-    for (double y = 9; y < size.height; y += step) {
-      for (double x = 9; x < size.width; x += step) {
-        canvas.drawCircle(Offset(x, y), 1.15, p);
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _HalftoneDotPainter oldDelegate) =>
-      oldDelegate.color != color;
 }
 
 class _FilmScanlinePainter extends CustomPainter {

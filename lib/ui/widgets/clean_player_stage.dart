@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:cached_network_image/cached_network_image.dart';
@@ -9,8 +10,8 @@ import '../../services/settings_controller.dart';
 import '../../theme/app_themes.dart';
 
 /// Clean box-free Now Playing centerpiece inspired by Apple Music / Tidal.
-/// Supports 4:5 Portrait (default), 1:1 Square, and rotating Vinyl Disc,
-/// with crisp face-centered framing, real elevation shadow, and Hero transition.
+/// Automatically prefers the user's custom Pinterest gallery photo for the
+/// current track (when enabled and populated), with soft primary glow halo.
 class CleanPlayerStage extends StatefulWidget {
   final AppThemeTokens tokens;
   final AudioController audio;
@@ -91,28 +92,48 @@ class _CleanPlayerStageState extends State<CleanPlayerStage>
   Widget _artImage({BoxFit fit = BoxFit.cover}) {
     final track = widget.track;
     final t = widget.tokens;
-    if (track == null || track.thumbnailUrl.isEmpty) {
-      return Container(
+    final customPath = widget.audio.settings.customArtForTrack(track?.videoId);
+
+    Widget raw;
+    if (customPath != null && File(customPath).existsSync()) {
+      raw = Image.file(
+        File(customPath),
+        fit: fit,
+        alignment: const Alignment(0, -0.35),
+        cacheWidth: 720,
+        width: double.infinity,
+        height: double.infinity,
+        errorBuilder: (_, _, _) => Container(
+          color: t.surface,
+          alignment: Alignment.center,
+          child: Icon(Icons.music_note_rounded, size: 52, color: t.textMuted),
+        ),
+      );
+    } else if (track == null || track.thumbnailUrl.isEmpty) {
+      raw = Container(
         color: t.surface,
         alignment: Alignment.center,
         child: Icon(Icons.music_note_rounded, size: 58, color: t.textMuted),
       );
+    } else {
+      raw = CachedNetworkImage(
+        imageUrl: track.thumbnailUrl,
+        memCacheWidth: 720,
+        fit: fit,
+        alignment: const Alignment(0, -0.35),
+        width: double.infinity,
+        height: double.infinity,
+        placeholder: (_, _) => Container(color: t.surface),
+        errorWidget: (_, _, _) => Container(
+          color: t.surface,
+          alignment: Alignment.center,
+          child: Icon(Icons.music_note_rounded, size: 52, color: t.textMuted),
+        ),
+      );
     }
-    final img = CachedNetworkImage(
-      imageUrl: track.thumbnailUrl,
-      memCacheWidth: 720,
-      fit: fit,
-      alignment: const Alignment(0, -0.35),
-      width: double.infinity,
-      height: double.infinity,
-      placeholder: (_, _) => Container(color: t.surface),
-      errorWidget: (_, _, _) => Container(
-        color: t.surface,
-        alignment: Alignment.center,
-        child: Icon(Icons.music_note_rounded, size: 52, color: t.textMuted),
-      ),
-    );
-    return widget.enableHero ? Hero(tag: 'cover_${track.videoId}', child: img) : img;
+    return (widget.enableHero && track != null)
+        ? Hero(tag: 'cover_${track.videoId}', child: raw)
+        : raw;
   }
 
   @override
@@ -136,21 +157,26 @@ class _CleanPlayerStageState extends State<CleanPlayerStage>
               padding: const EdgeInsets.all(22),
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                gradient: RadialGradient(
+                gradient: const RadialGradient(
                   colors: [
                     Colors.black,
-                    const Color(0xFF18181B),
+                    Color(0xFF18181B),
                     Colors.black,
-                    const Color(0xFF222226),
+                    Color(0xFF222226),
                     Colors.black,
                   ],
-                  stops: const [0.0, 0.45, 0.50, 0.80, 1.0],
+                  stops: [0.0, 0.45, 0.50, 0.80, 1.0],
                 ),
                 border: Border.all(
-                  color: t.primary.withValues(alpha: 0.45),
+                  color: t.primary.withValues(alpha: 0.48),
                   width: 1.5,
                 ),
                 boxShadow: [
+                  BoxShadow(
+                    color: t.primary.withValues(alpha: 0.22),
+                    blurRadius: 34,
+                    spreadRadius: 2,
+                  ),
                   BoxShadow(
                     color: Colors.black.withValues(alpha: 0.65),
                     blurRadius: 34,
@@ -168,7 +194,10 @@ class _CleanPlayerStageState extends State<CleanPlayerStage>
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       color: t.bg,
-                      border: Border.all(color: t.secondary.withValues(alpha: 0.7), width: 2),
+                      border: Border.all(
+                        color: t.primary.withValues(alpha: 0.8),
+                        width: 2,
+                      ),
                     ),
                   ),
                 ],
@@ -189,10 +218,16 @@ class _CleanPlayerStageState extends State<CleanPlayerStage>
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(24),
               boxShadow: [
+                // Subtle primary color ambient halo behind the 4:5 cover
+                BoxShadow(
+                  color: t.primary.withValues(alpha: audio.isPlaying ? 0.28 : 0.14),
+                  blurRadius: 40,
+                  spreadRadius: 2,
+                ),
                 BoxShadow(
                   color: Colors.black.withValues(alpha: 0.62),
-                  blurRadius: 36,
-                  offset: const Offset(0, 20),
+                  blurRadius: 34,
+                  offset: const Offset(0, 18),
                 ),
               ],
             ),
@@ -208,7 +243,7 @@ class _CleanPlayerStageState extends State<CleanPlayerStage>
                       alignment: Alignment.center,
                       child: CircularProgressIndicator(
                         strokeWidth: 2.5,
-                        color: t.secondary,
+                        color: t.primary,
                       ),
                     ),
                 ],
@@ -283,7 +318,7 @@ class _CleanPlayerStageState extends State<CleanPlayerStage>
                     }
                   },
                   style: TextButton.styleFrom(
-                    foregroundColor: t.secondary,
+                    foregroundColor: t.primary,
                     minimumSize: const Size(48, 36),
                   ),
                   child: const Text('REINTENTAR'),

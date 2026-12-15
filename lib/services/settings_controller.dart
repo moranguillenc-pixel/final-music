@@ -1,4 +1,8 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 enum NormalizationMode { faithful, dynamic }
@@ -6,11 +10,13 @@ enum NormalizationMode { faithful, dynamic }
 enum BackdropMode {
   dark,
   character,
+  gallery,
   cover;
 
   String get label => switch (this) {
         BackdropMode.dark => 'Oscuro',
         BackdropMode.character => 'Personaje',
+        BackdropMode.gallery => 'Mi Galería',
         BackdropMode.cover => 'Carátula',
       };
 }
@@ -53,9 +59,20 @@ class SettingsController extends ChangeNotifier {
   PlayerStyle playerStyle = PlayerStyle.thematic;
   BackdropMode backdropMode = BackdropMode.character;
   PlayerFrameMode playerFrameMode = PlayerFrameMode.portrait4x5;
-  double backdropOpacity = 0.42; // 0.0 .. 0.85
-  double backdropBlur = 8.0; // 0.0 .. 24.0
+  double backdropOpacity = 0.48; // 0.0 .. 0.85
+  double backdropBlur = 6.0; // 0.0 .. 24.0
   int bannerSlotIndex = 0; // 0 .. 2
+
+  // User's custom Pinterest/gallery images stored locally in app documents.
+  bool useCustomGalleryForArt = true;
+  List<String> customGalleryPaths = [];
+
+  String? customArtForTrack(String? videoId) {
+    if (!useCustomGalleryForArt || customGalleryPaths.isEmpty) return null;
+    final key = (videoId == null || videoId.isEmpty) ? 'default' : videoId;
+    final idx = key.hashCode.abs() % customGalleryPaths.length;
+    return customGalleryPaths[idx];
+  }
 
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -78,10 +95,76 @@ class SettingsController extends ChangeNotifier {
     backdropMode = BackdropMode.values[bgModeIdx.clamp(0, BackdropMode.values.length - 1)];
     final frameIdx = prefs.getInt('player_frame_mode') ?? PlayerFrameMode.portrait4x5.index;
     playerFrameMode = PlayerFrameMode.values[frameIdx.clamp(0, PlayerFrameMode.values.length - 1)];
-    backdropOpacity = (prefs.getDouble('backdrop_opacity') ?? 0.42).clamp(0.0, 0.85);
-    backdropBlur = (prefs.getDouble('backdrop_blur') ?? 8.0).clamp(0.0, 24.0);
+    backdropOpacity = (prefs.getDouble('backdrop_opacity') ?? 0.48).clamp(0.0, 0.85);
+    backdropBlur = (prefs.getDouble('backdrop_blur') ?? 6.0).clamp(0.0, 24.0);
     bannerSlotIndex = (prefs.getInt('banner_slot_index') ?? 0).clamp(0, 2);
+    useCustomGalleryForArt = prefs.getBool('use_custom_gallery_art') ?? true;
+    final savedPaths = prefs.getStringList('custom_gallery_paths') ?? [];
+    customGalleryPaths = savedPaths.where((p) => File(p).existsSync()).toList();
     notifyListeners();
+  }
+
+  Future<int> pickAndAddCustomGalleryImages() async {
+    final picker = ImagePicker();
+    final picked = await picker.pickMultiImage(imageQuality: 90, maxWidth: 1400);
+    if (picked.isEmpty) return 0;
+
+    final docs = await getApplicationDocumentsDirectory();
+    final dir = Directory('${docs.path}/custom_gallery');
+    if (!dir.existsSync()) {
+      await dir.create(recursive: true);
+    }
+
+    int added = 0;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    for (final xfile in picked) {
+      final src = File(xfile.path);
+      if (!src.existsSync()) continue;
+      final ext = xfile.name.contains('.') ? xfile.name.split('.').last : 'jpg';
+      final destPath = '${dir.path}/pin_${now}_$added.$ext';
+      await src.copy(destPath);
+      customGalleryPaths.add(destPath);
+      added++;
+    }
+
+    if (added > 0) {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList('custom_gallery_paths', customGalleryPaths);
+      notifyListeners();
+    }
+    return added;
+  }
+
+  Future<void> removeCustomGalleryImage(int index) async {
+    if (index < 0 || index >= customGalleryPaths.length) return;
+    final removed = customGalleryPaths.removeAt(index);
+    try {
+      final f = File(removed);
+      if (f.existsSync()) await f.delete();
+    } catch (_) {}
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList('custom_gallery_paths', customGalleryPaths);
+    notifyListeners();
+  }
+
+  Future<void> clearCustomGallery() async {
+    for (final p in customGalleryPaths) {
+      try {
+        final f = File(p);
+        if (f.existsSync()) await f.delete();
+      } catch (_) {}
+    }
+    customGalleryPaths.clear();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('custom_gallery_paths');
+    notifyListeners();
+  }
+
+  Future<void> setUseCustomGalleryForArt(bool value) async {
+    useCustomGalleryForArt = value;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('use_custom_gallery_art', value);
   }
 
   Future<void> setTextScale(double value) async {

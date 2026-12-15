@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
@@ -741,14 +743,29 @@ class _HomeScreenState extends State<HomeScreen> {
                                 tag: 'cover_${track.videoId}',
                                 child: ClipRRect(
                                   borderRadius: BorderRadius.circular(10),
-                                  child: CachedNetworkImage(
-                                    imageUrl: track.thumbnailUrl,
-                                    width: 42,
-                                    height: 42,
-                                    memCacheWidth: 96,
-                                    memCacheHeight: 96,
-                                    fit: BoxFit.cover,
-                                  ),
+                                  child: () {
+                                    final customPath = widget.settings
+                                        .customArtForTrack(track.videoId);
+                                    if (customPath != null &&
+                                        File(customPath).existsSync()) {
+                                      return Image.file(
+                                        File(customPath),
+                                        width: 42,
+                                        height: 42,
+                                        cacheWidth: 96,
+                                        fit: BoxFit.cover,
+                                        alignment: const Alignment(0, -0.35),
+                                      );
+                                    }
+                                    return CachedNetworkImage(
+                                      imageUrl: track.thumbnailUrl,
+                                      width: 42,
+                                      height: 42,
+                                      memCacheWidth: 96,
+                                      memCacheHeight: 96,
+                                      fit: BoxFit.cover,
+                                    );
+                                  }(),
                                 ),
                               ),
                               const SizedBox(width: 10),
