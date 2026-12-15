@@ -65,6 +65,12 @@ enum ThemePlaybackEffect {
   pendulumSwing,
   safeRoomBeacon,
   coffeeSteam,
+  sparkleBurst,
+  stageBeams,
+  snowfall,
+  ecgPulse,
+  subwayStreak,
+  sakuraBloom,
   energyAura,
   softBreath,
 }
@@ -187,6 +193,48 @@ class ThemeMotion {
     curve: Curves.easeInOutCubic,
     playbackEffect: ThemePlaybackEffect.coffeeSteam,
     pressedScale: 0.95,
+  );
+
+  static const gyaruSparkle = ThemeMotion(
+    duration: Duration(milliseconds: 190),
+    curve: Curves.easeOutBack,
+    playbackEffect: ThemePlaybackEffect.sparkleBurst,
+    pressedScale: 0.92,
+  );
+
+  static const stageLaser = ThemeMotion(
+    duration: Duration(milliseconds: 170),
+    curve: Curves.easeOutExpo,
+    playbackEffect: ThemePlaybackEffect.stageBeams,
+    pressedScale: 0.92,
+  );
+
+  static const snowfall = ThemeMotion(
+    duration: Duration(milliseconds: 290),
+    curve: Curves.easeInOutSine,
+    playbackEffect: ThemePlaybackEffect.snowfall,
+    pressedScale: 0.96,
+  );
+
+  static const ecgPulse = ThemeMotion(
+    duration: Duration(milliseconds: 180),
+    curve: Curves.easeOutQuart,
+    playbackEffect: ThemePlaybackEffect.ecgPulse,
+    pressedScale: 0.94,
+  );
+
+  static const trainLights = ThemeMotion(
+    duration: Duration(milliseconds: 220),
+    curve: Curves.easeOutCubic,
+    playbackEffect: ThemePlaybackEffect.subwayStreak,
+    pressedScale: 0.93,
+  );
+
+  static const sakuraBloom = ThemeMotion(
+    duration: Duration(milliseconds: 300),
+    curve: Curves.easeInOutSine,
+    playbackEffect: ThemePlaybackEffect.sakuraBloom,
+    pressedScale: 0.96,
   );
 
   static ThemeMotion lerp(ThemeMotion a, ThemeMotion b, double t) {
@@ -784,6 +832,8 @@ final Map<AppThemeId, AppThemeTokens> appThemes = {
     bodyFont: (s) => GoogleFonts.plusJakartaSans(textStyle: s),
     headingFont: (s) => GoogleFonts.spaceGrotesk(textStyle: s),
     monoFont: (s) => GoogleFonts.jetBrainsMono(textStyle: s),
+    shape: ThemeShape.comic,
+    motion: ThemeMotion.gyaruSparkle,
   ),
   AppThemeId.zoey: AppThemeTokens(
     id: AppThemeId.zoey,
@@ -813,6 +863,8 @@ final Map<AppThemeId, AppThemeTokens> appThemes = {
     bodyFont: (s) => GoogleFonts.plusJakartaSans(textStyle: s),
     headingFont: (s) => GoogleFonts.chakraPetch(textStyle: s),
     monoFont: (s) => GoogleFonts.jetBrainsMono(textStyle: s),
+    shape: ThemeShape.skewed,
+    motion: ThemeMotion.stageLaser,
   ),
   AppThemeId.nick: AppThemeTokens(
     id: AppThemeId.nick,
@@ -873,6 +925,8 @@ final Map<AppThemeId, AppThemeTokens> appThemes = {
     bodyFont: (s) => GoogleFonts.inter(textStyle: s),
     headingFont: (s) => GoogleFonts.playfairDisplay(textStyle: s),
     monoFont: (s) => GoogleFonts.jetBrainsMono(textStyle: s),
+    shape: ThemeShape.arch,
+    motion: ThemeMotion.snowfall,
   ),
   AppThemeId.patrickJane: AppThemeTokens(
     id: AppThemeId.patrickJane,
@@ -933,6 +987,8 @@ final Map<AppThemeId, AppThemeTokens> appThemes = {
     bodyFont: (s) => GoogleFonts.plusJakartaSans(textStyle: s),
     headingFont: (s) => GoogleFonts.syne(textStyle: s),
     monoFont: (s) => GoogleFonts.jetBrainsMono(textStyle: s),
+    shape: ThemeShape.chamfer,
+    motion: ThemeMotion.ecgPulse,
   ),
   AppThemeId.shinHaein: AppThemeTokens(
     id: AppThemeId.shinHaein,
@@ -962,6 +1018,8 @@ final Map<AppThemeId, AppThemeTokens> appThemes = {
     bodyFont: (s) => GoogleFonts.inter(textStyle: s),
     headingFont: (s) => GoogleFonts.exo2(textStyle: s),
     monoFont: (s) => GoogleFonts.jetBrainsMono(textStyle: s),
+    shape: ThemeShape.skewed,
+    motion: ThemeMotion.trainLights,
   ),
   AppThemeId.akane: AppThemeTokens(
     id: AppThemeId.akane,
@@ -1022,6 +1080,8 @@ final Map<AppThemeId, AppThemeTokens> appThemes = {
     bodyFont: (s) => GoogleFonts.inter(textStyle: s),
     headingFont: (s) => GoogleFonts.cormorantGaramond(textStyle: s),
     monoFont: (s) => GoogleFonts.jetBrainsMono(textStyle: s),
+    shape: ThemeShape.blob,
+    motion: ThemeMotion.sakuraBloom,
   ),
 };
 
