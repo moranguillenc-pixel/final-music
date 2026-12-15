@@ -15,6 +15,9 @@ import 'tactile_interactive.dart';
 import 'wave1_comic_themes.dart';
 import 'wave1_noir_energy_themes.dart';
 import 'wave1_royal_velvet_themes.dart';
+import 'wave2_mentalist_cafe_themes.dart';
+import 'wave2_radio_gambler_themes.dart';
+import 'wave2_romance_espionage_themes.dart';
 
 /// Renders the visual centerpiece (cover + character-specific framing & title)
 /// for each of the 12 themes so every character has a distinct layout, geometry,
@@ -104,7 +107,12 @@ class ThemePlayerStage extends StatelessWidget {
           track: track,
           enableHero: enableHero,
         ),
-      AppThemeId.floresMarchitas => _buildFloresMarchitas(),
+      AppThemeId.floresMarchitas => FloresMarchitasPlayerStage(
+          tokens: tokens,
+          audio: audio,
+          track: track,
+          enableHero: enableHero,
+        ),
       AppThemeId.goku => GokuPlayerStage(
           tokens: tokens,
           audio: audio,
@@ -117,8 +125,18 @@ class ThemePlayerStage extends StatelessWidget {
           track: track,
           enableHero: enableHero,
         ),
-      AppThemeId.farCry5 => _buildFarCry(),
-      AppThemeId.adaWong => _buildAdaWong(),
+      AppThemeId.farCry5 => FarCryPlayerStage(
+          tokens: tokens,
+          audio: audio,
+          track: track,
+          enableHero: enableHero,
+        ),
+      AppThemeId.adaWong => AdaWongPlayerStage(
+          tokens: tokens,
+          audio: audio,
+          track: track,
+          enableHero: enableHero,
+        ),
       AppThemeId.nightwing => NightwingKineticPlayerStage(
           tokens: tokens,
           audio: audio,
@@ -145,12 +163,27 @@ class ThemePlayerStage extends StatelessWidget {
         ),
       AppThemeId.marin => _buildSpiderman(),
       AppThemeId.zoey => _buildGoku(),
-      AppThemeId.nick => _buildRainbowSix(),
+      AppThemeId.nick => NickPlayerStage(
+          tokens: tokens,
+          audio: audio,
+          track: track,
+          enableHero: enableHero,
+        ),
       AppThemeId.alya => _buildFloresMarchitas(),
-      AppThemeId.patrickJane => _buildAdaWong(),
+      AppThemeId.patrickJane => PatrickJanePlayerStage(
+          tokens: tokens,
+          audio: audio,
+          track: track,
+          enableHero: enableHero,
+        ),
       AppThemeId.haimiya => _buildBlackCat(),
       AppThemeId.shinHaein => _buildNightwing(),
-      AppThemeId.akane => _buildFarCry(),
+      AppThemeId.akane => AkanePlayerStage(
+          tokens: tokens,
+          audio: audio,
+          track: track,
+          enableHero: enableHero,
+        ),
       AppThemeId.waguri => _buildWonderWoman(),
     };
   }
@@ -536,206 +569,6 @@ class ThemePlayerStage extends StatelessWidget {
     );
   }
 
-  // 7. FAR CRY — ON AIR 104.5 FM bar + Cassette Deck with twin reels + FM dial scale
-  Widget _buildFarCry() {
-    final t = tokens;
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Row(
-              children: [
-                Container(
-                  width: 8,
-                  height: 8,
-                  decoration: BoxDecoration(
-                    color: audio.isPlaying ? Colors.redAccent : t.textMuted,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  'ON AIR • 104.5 FM',
-                  style: t.monoFont(TextStyle(
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w700,
-                    color: t.primary,
-                    letterSpacing: 1.1,
-                  )),
-                ),
-              ],
-            ),
-            Text(
-              'TAPE SIDE A',
-              style: t.monoFont(TextStyle(
-                fontSize: 10,
-                color: t.textMuted,
-              )),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        Flexible(
-          child: Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: t.surface,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: t.border, width: 1.5),
-            ),
-            child: Column(
-              children: [
-                Expanded(
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(6),
-                    child: _coverImage(width: double.infinity, height: double.infinity),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Icon(Icons.album_outlined, size: 20, color: t.primary),
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                        child: Text(
-                          '88   —   96   —   104.5   —   108 MHz',
-                          textAlign: TextAlign.center,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: t.monoFont(TextStyle(
-                            fontSize: 9,
-                            color: t.textMuted,
-                          )),
-                        ),
-                      ),
-                    ),
-                    Icon(Icons.album_outlined, size: 20, color: t.primary),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 14),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: Text(
-            track?.title ?? 'Sin pista activa',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: t.headingFont(TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.w800,
-              color: t.textPrimary,
-            )),
-          ),
-        ),
-        const SizedBox(height: 2),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: Text(
-            track?.displayArtist ?? 'Elige una canción',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: t.monoFont(TextStyle(fontSize: 11.5, color: t.secondary)),
-          ),
-        ),
-        _errorBanner(),
-      ],
-    );
-  }
-
-  // 8. ADA WONG — Horizontal Split Classified Dossier (right-aligned text left + tall cover right)
-  Widget _buildAdaWong() {
-    final t = tokens;
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Text(
-              'CLASSIFIED',
-              style: t.monoFont(TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 1.6,
-                color: t.primary,
-              )),
-            ),
-            Text(
-              'FILE #RE4',
-              style: t.monoFont(TextStyle(fontSize: 10, color: t.textMuted)),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        Flexible(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Expanded(
-                flex: 5,
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Container(width: 28, height: 2, color: t.primary),
-                    const SizedBox(height: 12),
-                    Text(
-                      track?.title ?? 'Sin pista activa',
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.right,
-                      style: t.headingFont(TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w700,
-                        height: 1.15,
-                        color: t.textPrimary,
-                      )),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      (track?.displayArtist ?? 'Elige una canción').toUpperCase(),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.right,
-                      style: t.monoFont(TextStyle(
-                        fontSize: 10.5,
-                        letterSpacing: 1.1,
-                        color: t.secondary,
-                      )),
-                    ),
-                    _errorBanner(align: TextAlign.right),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                flex: 5,
-                child: AspectRatio(
-                  aspectRatio: 0.78,
-                  child: Container(
-                    decoration: BoxDecoration(
-                      border: Border(
-                        top: BorderSide(color: t.primary, width: 2.5),
-                        bottom: BorderSide(color: t.primary, width: 2.5),
-                      ),
-                    ),
-                    child: _coverImage(width: double.infinity, height: double.infinity),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
 
   // 9. NIGHTWING — Diagonal-clipped hero cover with glowing cyan seam + Exo 2 left-aligned title
   Widget _buildNightwing() {
@@ -794,123 +627,6 @@ class ThemePlayerStage extends StatelessWidget {
     );
   }
 
-  // 10. RAINBOW SIX — Tactical CAM-01 feed + 4 corner reticle brackets + 2-col status pills
-  Widget _buildRainbowSix() {
-    final t = tokens;
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Row(
-              children: [
-                Icon(Icons.fiber_manual_record, size: 10, color: t.primary),
-                const SizedBox(width: 5),
-                Text(
-                  'REC // CAM-01',
-                  style: t.monoFont(TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
-                    color: t.primary,
-                    letterSpacing: 1.2,
-                  )),
-                ),
-              ],
-            ),
-            Text(
-              'TEAM RAINBOW',
-              style: t.monoFont(TextStyle(fontSize: 9.5, color: t.textMuted)),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        Flexible(
-          child: Center(
-            child: AspectRatio(
-              aspectRatio: 1.05,
-              child: Stack(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.all(8),
-                    child: _coverImage(width: double.infinity, height: double.infinity),
-                  ),
-                  Positioned.fill(
-                    child: IgnorePointer(
-                      child: CustomPaint(
-                        painter: _ReticleBracketsPainter(color: t.primary),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: t.surface,
-                  border: Border(left: BorderSide(color: t.primary, width: 2.5)),
-                ),
-                child: Text(
-                  'CODEC: ${audio.activeCodec}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: t.monoFont(TextStyle(fontSize: 9.5, color: t.textPrimary)),
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: t.surface,
-                  border: Border(left: BorderSide(color: t.secondary, width: 2.5)),
-                ),
-                child: Text(
-                  audio.eqEnabled ? 'EQ: ENGAGED' : 'NORM: ${audio.normalizeLoudness ? 'LOCKED' : 'OFF'}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: t.monoFont(TextStyle(fontSize: 9.5, color: t.secondary)),
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: Text(
-            track?.title ?? 'Sin pista activa',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: t.headingFont(TextStyle(
-              fontSize: 21,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 0.5,
-              color: t.textPrimary,
-            )),
-          ),
-        ),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: Text(
-            track?.displayArtist ?? 'Elige una canción',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: t.monoFont(TextStyle(fontSize: 11.5, color: t.textMuted)),
-          ),
-        ),
-        _errorBanner(),
-      ],
-    );
-  }
 
   // 12. WONDER WOMAN — Arched gold-bordered Themyscira cover + centered Cinzel title
   Widget _buildWonderWoman() {
@@ -1224,36 +940,6 @@ class _DiamondBevelClipper extends CustomClipper<Path> {
   bool shouldReclip(covariant _DiamondBevelClipper oldClipper) =>
       oldClipper.cut != cut;
 }
-
-class _ReticleBracketsPainter extends CustomPainter {
-  final Color color;
-  const _ReticleBracketsPainter({required this.color});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final p = Paint()
-      ..color = color
-      ..strokeWidth = 2.4
-      ..style = PaintingStyle.stroke;
-    const len = 18.0;
-    final w = size.width;
-    final h = size.height;
-
-    // Top-left
-    canvas.drawPath(Path()..moveTo(0, len)..lineTo(0, 0)..lineTo(len, 0), p);
-    // Top-right
-    canvas.drawPath(Path()..moveTo(w - len, 0)..lineTo(w, 0)..lineTo(w, len), p);
-    // Bottom-left
-    canvas.drawPath(Path()..moveTo(0, h - len)..lineTo(0, h)..lineTo(len, h), p);
-    // Bottom-right
-    canvas.drawPath(Path()..moveTo(w - len, h)..lineTo(w, h)..lineTo(w, h - len), p);
-  }
-
-  @override
-  bool shouldRepaint(covariant _ReticleBracketsPainter oldDelegate) =>
-      oldDelegate.color != color;
-}
-
 
 class _KiRingPainter extends CustomPainter {
   final Color primary;

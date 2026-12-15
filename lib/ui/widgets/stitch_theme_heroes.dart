@@ -10,6 +10,9 @@ import 'tactile_interactive.dart';
 import 'wave1_comic_themes.dart';
 import 'wave1_noir_energy_themes.dart';
 import 'wave1_royal_velvet_themes.dart';
+import 'wave2_mentalist_cafe_themes.dart';
+import 'wave2_radio_gambler_themes.dart';
+import 'wave2_romance_espionage_themes.dart';
 
 /// Bespoke Stitch-inspired Hero banners for Batman, Spider-Man, and Rogue X-Men.
 /// Uses the user's curated 3-slot `galleryAssets` while sharing a single clean
@@ -61,7 +64,12 @@ class StitchThemeHero extends StatelessWidget {
           onPlayToggle: onPlayToggle,
           onShuffle: onShuffle,
         ),
-      AppThemeId.floresMarchitas => _buildPetalHerbariumHero(),
+      AppThemeId.floresMarchitas => FloresMarchitasHomeHero(
+          tokens: tokens,
+          audio: audio,
+          onPlayToggle: onPlayToggle,
+          onShuffle: onShuffle,
+        ),
       AppThemeId.goku => GokuHomeHero(
           tokens: tokens,
           audio: audio,
@@ -74,15 +82,11 @@ class StitchThemeHero extends StatelessWidget {
           onPlayToggle: onPlayToggle,
           onShuffle: onShuffle,
         ),
-      AppThemeId.adaWong => _buildEditorialGalleryHero(
-          slot1Tag: 'DOSSIER 01',
-          slot2Tag: 'EVIDENCE 02',
-          slot3Tag: 'FILE 03',
-          displayTitle: 'AGENTE EN\nSOMBRAS',
-          diamondSlot1: false,
-          align1: const Alignment(0, -0.55),
-          align2: const Alignment(0, -0.82),
-          align3: const Alignment(0, -0.55),
+      AppThemeId.adaWong => AdaWongHomeHero(
+          tokens: tokens,
+          audio: audio,
+          onPlayToggle: onPlayToggle,
+          onShuffle: onShuffle,
         ),
       AppThemeId.catwoman => CatwomanHomeHero(
           tokens: tokens,
@@ -96,7 +100,12 @@ class StitchThemeHero extends StatelessWidget {
           onPlayToggle: onPlayToggle,
           onShuffle: onShuffle,
         ),
-      AppThemeId.farCry5 => _buildPostcardSagaHero(),
+      AppThemeId.farCry5 => FarCryHomeHero(
+          tokens: tokens,
+          audio: audio,
+          onPlayToggle: onPlayToggle,
+          onShuffle: onShuffle,
+        ),
       AppThemeId.marin => _buildEditorialGalleryHero(
           slot1Tag: 'GYARU 01',
           slot2Tag: 'COSPLAY 02',
@@ -113,21 +122,18 @@ class StitchThemeHero extends StatelessWidget {
           label3: 'ZOEY // 03',
           showGlow: true,
         ),
-      AppThemeId.nick => _buildTacticalCamHero(
-          cam1Label: 'SAFE // NICK',
-          cam2Label: 'CAM-02 // L4D2',
-          cam3Label: 'GAMBLER // 03',
+      AppThemeId.nick => NickHomeHero(
+          tokens: tokens,
+          audio: audio,
+          onPlayToggle: onPlayToggle,
+          onShuffle: onShuffle,
         ),
       AppThemeId.alya => _buildPetalHerbariumHero(),
-      AppThemeId.patrickJane => _buildEditorialGalleryHero(
-          slot1Tag: 'CBI // 01',
-          slot2Tag: 'RED JOHN 02',
-          slot3Tag: 'CASE #03',
-          displayTitle: 'PATRICK\nJANE',
-          diamondSlot1: true,
-          align1: const Alignment(0, -0.65),
-          align2: const Alignment(0, -0.55),
-          align3: const Alignment(0, -0.60),
+      AppThemeId.patrickJane => PatrickJaneHomeHero(
+          tokens: tokens,
+          audio: audio,
+          onPlayToggle: onPlayToggle,
+          onShuffle: onShuffle,
         ),
       AppThemeId.haimiya => _buildBlackCatFilmstripHero(),
       AppThemeId.shinHaein => _buildDiagonalEnergyHero(
@@ -136,7 +142,12 @@ class StitchThemeHero extends StatelessWidget {
           label3: 'HAE-IN // 03',
           showGlow: true,
         ),
-      AppThemeId.akane => _buildPostcardSagaHero(),
+      AppThemeId.akane => AkaneHomeHero(
+          tokens: tokens,
+          audio: audio,
+          onPlayToggle: onPlayToggle,
+          onShuffle: onShuffle,
+        ),
       AppThemeId.waguri => _buildImperialGalleryHero(),
     };
   }
@@ -203,108 +214,6 @@ class StitchThemeHero extends StatelessWidget {
     );
   }
 
-
-  // ---------------------------------------------------------------------------
-  // TACTICAL CAM HERO (Rainbow Six Siege: Caveira, Mira, Ela)
-  // ---------------------------------------------------------------------------
-  Widget _buildTacticalCamHero({
-    required String cam1Label,
-    required String cam2Label,
-    required String cam3Label,
-  }) {
-    final t = tokens;
-    final imgs = t.galleryAssets;
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: t.surface,
-        borderRadius: BorderRadius.circular(t.cardRadius),
-        border: Border.all(color: t.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            height: 152,
-            width: double.infinity,
-            decoration: BoxDecoration(
-              color: t.surfaceHigh,
-              borderRadius: BorderRadius.circular(t.cardRadius),
-              border: Border.all(color: t.primary.withValues(alpha: 0.7)),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                Image.asset(
-                  imgs[0],
-                  fit: BoxFit.cover,
-                  alignment: const Alignment(0, -0.55),
-                  cacheWidth: 900,
-                ),
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        t.bg.withValues(alpha: 0.14),
-                        t.bg.withValues(alpha: 0.72),
-                      ],
-                    ),
-                  ),
-                ),
-                Positioned(
-                  top: 8,
-                  left: 10,
-                  child: _tagPill(t, cam1Label, t.primary),
-                ),
-                Positioned(
-                  top: 8,
-                  right: 10,
-                  child: _tagPill(t, 'LIVE', t.secondary),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(child: _batmanCamTile(t, imgs[1], cam2Label, t.secondary)),
-              const SizedBox(width: 8),
-              Expanded(child: _batmanCamTile(t, imgs[2], cam3Label, t.primary)),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Text(
-            t.heroTag,
-            style: t.monoFont(TextStyle(
-              fontSize: 10.5,
-              fontWeight: FontWeight.w700,
-              color: t.secondary,
-              letterSpacing: 1.2,
-            )),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            t.heroTitle,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: t.headingFont(TextStyle(
-              fontSize: 30,
-              fontWeight: FontWeight.w700,
-              height: 1.05,
-              color: t.textPrimary,
-            )),
-          ),
-          const SizedBox(height: 4),
-          _nowQueueRow(t),
-          const SizedBox(height: 12),
-          _actionButtonsRow(t, hardShadow: false),
-        ],
-      ),
-    );
-  }
 
   // ---------------------------------------------------------------------------
   // BLACK CAT — 35mm Noir Filmstrip (0px corners, sprocket holes, hard pink offset)
@@ -820,84 +729,6 @@ class StitchThemeHero extends StatelessWidget {
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // FAR CRY SAGA — 3 / 5 / 6 Analog Postcard Montage
-  // ---------------------------------------------------------------------------
-  Widget _buildPostcardSagaHero() {
-    final t = tokens;
-    final imgs = t.galleryAssets;
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: t.surface,
-        borderRadius: BorderRadius.circular(t.cardRadius),
-        border: Border.all(color: t.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            height: 220,
-            width: double.infinity,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(t.cardRadius),
-              border: Border.all(color: t.primary.withValues(alpha: 0.6)),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                Image.asset(
-                  imgs[0],
-                  fit: BoxFit.cover,
-                  alignment: const Alignment(0, -0.60),
-                  cacheWidth: 900,
-                ),
-                Positioned(
-                  left: 8,
-                  bottom: 6,
-                  child: _tagPill(t, 'FC3 // VAAS', t.primary),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              Expanded(child: _batmanCamTile(t, imgs[1], 'FC5 // HOPE', t.primary)),
-              const SizedBox(width: 8),
-              Expanded(child: _batmanCamTile(t, imgs[2], 'FC6 // YARA', t.secondary)),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Text(
-            t.heroTag,
-            style: t.monoFont(TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.w700,
-              color: t.secondary,
-              letterSpacing: 1.2,
-            )),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            t.heroTitle,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: t.headingFont(TextStyle(
-              fontSize: 28,
-              fontWeight: FontWeight.w700,
-              color: t.textPrimary,
-            )),
-          ),
-          const SizedBox(height: 4),
-          _nowQueueRow(t),
-          const SizedBox(height: 12),
-          _actionButtonsRow(t, hardShadow: false),
-        ],
-      ),
-    );
-  }
 
   Widget _roundedMiniSlot(
     AppThemeTokens t,

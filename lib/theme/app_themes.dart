@@ -59,6 +59,12 @@ enum ThemePlaybackEffect {
   kiAura,
   jewelGlint,
   imperialGlow,
+  petalDrift,
+  laserGrid,
+  cassetteReel,
+  pendulumSwing,
+  safeRoomBeacon,
+  coffeeSteam,
   energyAura,
   softBreath,
 }
@@ -138,6 +144,48 @@ class ThemeMotion {
     duration: Duration(milliseconds: 250),
     curve: Curves.easeOutCubic,
     playbackEffect: ThemePlaybackEffect.imperialGlow,
+    pressedScale: 0.95,
+  );
+
+  static const petalDrift = ThemeMotion(
+    duration: Duration(milliseconds: 300),
+    curve: Curves.easeInOutSine,
+    playbackEffect: ThemePlaybackEffect.petalDrift,
+    pressedScale: 0.96,
+  );
+
+  static const spyLaser = ThemeMotion(
+    duration: Duration(milliseconds: 170),
+    curve: Curves.easeOutQuart,
+    playbackEffect: ThemePlaybackEffect.laserGrid,
+    pressedScale: 0.94,
+  );
+
+  static const cassetteReel = ThemeMotion(
+    duration: Duration(milliseconds: 200),
+    curve: Curves.easeOutCubic,
+    playbackEffect: ThemePlaybackEffect.cassetteReel,
+    pressedScale: 0.94,
+  );
+
+  static const pendulumHypnosis = ThemeMotion(
+    duration: Duration(milliseconds: 280),
+    curve: Curves.easeInOutCubic,
+    playbackEffect: ThemePlaybackEffect.pendulumSwing,
+    pressedScale: 0.95,
+  );
+
+  static const safeRoomFlicker = ThemeMotion(
+    duration: Duration(milliseconds: 160),
+    curve: Curves.easeOutQuart,
+    playbackEffect: ThemePlaybackEffect.safeRoomBeacon,
+    pressedScale: 0.93,
+  );
+
+  static const coffeeSteam = ThemeMotion(
+    duration: Duration(milliseconds: 260),
+    curve: Curves.easeInOutCubic,
+    playbackEffect: ThemePlaybackEffect.coffeeSteam,
     pressedScale: 0.95,
   );
 
@@ -550,6 +598,8 @@ final Map<AppThemeId, AppThemeTokens> appThemes = {
     bodyFont: (s) => GoogleFonts.nunito(textStyle: s),
     headingFont: (s) => GoogleFonts.cormorantGaramond(textStyle: s),
     monoFont: (s) => GoogleFonts.dmMono(textStyle: s),
+    shape: ThemeShape.blob,
+    motion: ThemeMotion.petalDrift,
   ),
   AppThemeId.adaWong: AppThemeTokens(
     id: AppThemeId.adaWong,
@@ -579,6 +629,8 @@ final Map<AppThemeId, AppThemeTokens> appThemes = {
     bodyFont: (s) => GoogleFonts.manrope(textStyle: s),
     headingFont: (s) => GoogleFonts.playfairDisplay(textStyle: s),
     monoFont: (s) => GoogleFonts.jetBrainsMono(textStyle: s),
+    shape: ThemeShape.chamfer,
+    motion: ThemeMotion.spyLaser,
   ),
   AppThemeId.catwoman: AppThemeTokens(
     id: AppThemeId.catwoman,
@@ -701,6 +753,8 @@ final Map<AppThemeId, AppThemeTokens> appThemes = {
     bodyFont: (s) => GoogleFonts.workSans(textStyle: s),
     headingFont: (s) => GoogleFonts.oswald(textStyle: s),
     monoFont: (s) => GoogleFonts.ibmPlexMono(textStyle: s),
+    shape: ThemeShape.torn,
+    motion: ThemeMotion.cassetteReel,
   ),
   AppThemeId.marin: AppThemeTokens(
     id: AppThemeId.marin,
@@ -788,6 +842,8 @@ final Map<AppThemeId, AppThemeTokens> appThemes = {
     bodyFont: (s) => GoogleFonts.workSans(textStyle: s),
     headingFont: (s) => GoogleFonts.oswald(textStyle: s),
     monoFont: (s) => GoogleFonts.ibmPlexMono(textStyle: s),
+    shape: ThemeShape.torn,
+    motion: ThemeMotion.safeRoomFlicker,
   ),
   AppThemeId.alya: AppThemeTokens(
     id: AppThemeId.alya,
@@ -846,6 +902,8 @@ final Map<AppThemeId, AppThemeTokens> appThemes = {
     bodyFont: (s) => GoogleFonts.inter(textStyle: s),
     headingFont: (s) => GoogleFonts.cinzel(textStyle: s),
     monoFont: (s) => GoogleFonts.sourceCodePro(textStyle: s),
+    shape: ThemeShape.filmstrip,
+    motion: ThemeMotion.pendulumHypnosis,
   ),
   AppThemeId.haimiya: AppThemeTokens(
     id: AppThemeId.haimiya,
@@ -933,6 +991,8 @@ final Map<AppThemeId, AppThemeTokens> appThemes = {
     bodyFont: (s) => GoogleFonts.workSans(textStyle: s),
     headingFont: (s) => GoogleFonts.playfairDisplay(textStyle: s),
     monoFont: (s) => GoogleFonts.ibmPlexMono(textStyle: s),
+    shape: ThemeShape.arch,
+    motion: ThemeMotion.coffeeSteam,
   ),
   AppThemeId.waguri: AppThemeTokens(
     id: AppThemeId.waguri,
