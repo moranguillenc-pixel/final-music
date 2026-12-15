@@ -116,22 +116,69 @@ class _SnowfallPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final baseAlpha = active ? 0.5 : 0.18;
-    for (int i = 0; i < 18; i++) {
+    final baseAlpha = active ? 0.72 : 0.30;
+    for (int i = 0; i < 16; i++) {
       final seed = (i * 0.6180339) % 1.0;
       final t = (progress + seed) % 1.0;
-      final x = ((i * 0.29 + 0.05) % 0.9 + 0.05) * size.width +
-          math.sin(t * 2 * math.pi + i) * 10.0;
-      final y = t * (size.height + 16) - 8;
-      final r = 1.6 + (i % 3) * 0.9;
+      final x = ((i * 0.29 + 0.06) % 0.88 + 0.06) * size.width +
+          math.sin(t * 2 * math.pi + i) * 12.0;
+      final y = t * (size.height + 24) - 12;
+      final r = 4.8 + (i % 3) * 2.2;
       final fade = math.sin(t * math.pi).clamp(0.0, 1.0);
-      final col = i % 5 == 0 ? blushColor : frostColor;
-      canvas.drawCircle(
-        Offset(x, y),
-        r,
-        Paint()..color = col.withValues(alpha: baseAlpha * fade),
-      );
+      final col = (i % 4 == 0 ? blushColor : frostColor)
+          .withValues(alpha: baseAlpha * fade);
+      final angle = t * math.pi * (i.isEven ? 1.2 : -1.0) + i * 0.5;
+      _drawSnowflake(canvas, Offset(x, y), r, angle, col);
     }
+  }
+
+  void _drawSnowflake(
+    Canvas canvas,
+    Offset center,
+    double radius,
+    double angle,
+    Color color,
+  ) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = radius > 6.5 ? 1.15 : 0.95
+      ..strokeCap = StrokeCap.round
+      ..style = PaintingStyle.stroke;
+
+    canvas.save();
+    canvas.translate(center.dx, center.dy);
+    canvas.rotate(angle);
+
+    for (int arm = 0; arm < 6; arm++) {
+      final a = arm * (math.pi / 3);
+      final cosA = math.cos(a);
+      final sinA = math.sin(a);
+      // Main crystal spoke
+      canvas.drawLine(
+        Offset.zero,
+        Offset(cosA * radius, sinA * radius),
+        paint,
+      );
+      // Tiny crystalline V-branches at 62% along the spoke
+      final bx = cosA * radius * 0.62;
+      final by = sinA * radius * 0.62;
+      final branchLen = radius * 0.34;
+      for (final side in const [-0.65, 0.65]) {
+        final ba = a + side;
+        canvas.drawLine(
+          Offset(bx, by),
+          Offset(bx + math.cos(ba) * branchLen, by + math.sin(ba) * branchLen),
+          paint,
+        );
+      }
+    }
+    // Bright icy core dot
+    canvas.drawCircle(
+      Offset.zero,
+      radius * 0.16,
+      Paint()..color = color,
+    );
+    canvas.restore();
   }
 
   @override
@@ -230,7 +277,7 @@ class AlyaHomeHero extends StatelessWidget {
                                 Image.asset(
                                   imgs[0],
                                   fit: BoxFit.cover,
-                                  alignment: const Alignment(0, -0.5),
+                                  alignment: const Alignment(0, -0.78),
                                   cacheWidth: 640,
                                 ),
                                 Container(
@@ -424,7 +471,7 @@ class _FrostMiniTile extends StatelessWidget {
             Image.asset(
               asset,
               fit: BoxFit.cover,
-              alignment: const Alignment(0, -0.5),
+              alignment: const Alignment(0, -0.78),
               cacheWidth: 420,
             ),
             Container(
@@ -1003,7 +1050,7 @@ class _ChartThumb extends StatelessWidget {
             Image.asset(
               asset,
               fit: BoxFit.cover,
-              alignment: const Alignment(0, -0.5),
+              alignment: const Alignment(0, -0.78),
               cacheWidth: 420,
             ),
             Container(

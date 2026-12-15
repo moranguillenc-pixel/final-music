@@ -215,16 +215,19 @@ class _NowPlayingPanelState extends State<NowPlayingPanel> {
         borderRadius: BorderRadius.circular(t.cardRadius.clamp(4.0, 20.0)),
         border: Border.all(color: t.border.withValues(alpha: 0.75)),
       ),
-      child: Text(
-        pillText,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: t.monoFont(TextStyle(
-          fontSize: 10,
-          fontWeight: FontWeight.w600,
-          color: t.secondary,
-          letterSpacing: 0.6,
-        )),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: Text(
+          pillText,
+          maxLines: 1,
+          style: t.monoFont(TextStyle(
+            fontSize: 10,
+            fontWeight: FontWeight.w600,
+            color: t.secondary,
+            letterSpacing: 0.6,
+          )),
+        ),
       ),
     );
   }

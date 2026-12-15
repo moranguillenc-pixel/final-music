@@ -964,7 +964,7 @@ class AdaWongHomeHero extends StatelessWidget {
 
             // Evidence strip (2 pinned files)
             SizedBox(
-              height: 76,
+              height: 110,
               child: Row(
                 children: [
                   Expanded(

@@ -101,18 +101,20 @@ class _NoirFilmstripRailState extends State<_NoirFilmstripRail>
   }
 
   Widget _sprocketStrip() {
-    return SizedBox(
-      width: 16,
-      child: RepaintBoundary(
-        child: AnimatedBuilder(
-          animation: _ctrl,
-          builder: (_, _) => CustomPaint(
-            painter: _SprocketStripPainter(
-              offset: _ctrl.value,
-              accent: widget.accent,
-              active: widget.isPlaying,
+    return ClipRect(
+      child: SizedBox(
+        width: 16,
+        child: RepaintBoundary(
+          child: AnimatedBuilder(
+            animation: _ctrl,
+            builder: (_, _) => CustomPaint(
+              painter: _SprocketStripPainter(
+                offset: _ctrl.value,
+                accent: widget.accent,
+                active: widget.isPlaying,
+              ),
+              size: const Size(16, double.infinity),
             ),
-            size: const Size(16, double.infinity),
           ),
         ),
       ),
@@ -432,36 +434,38 @@ class BlackCatPlayerStage extends StatelessWidget {
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
         Flexible(
-          child: _NoirFilmstripRail(
-            isPlaying: audio.isPlaying,
-            accent: t.primary,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Container(height: 1.4, color: t.primary.withValues(alpha: 0.8)),
-                  const SizedBox(height: 8),
-                  Flexible(
-                    child: AspectRatio(
-                      aspectRatio: 16 / 10,
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          _coverImage(),
-                          if (audio.isBuffering)
-                            Container(
-                              color: Colors.black.withValues(alpha: 0.6),
-                              alignment: Alignment.center,
-                              child: CircularProgressIndicator(strokeWidth: 2.4, color: t.primary),
-                            ),
-                        ],
+          child: Center(
+            child: AspectRatio(
+              aspectRatio: 0.98,
+              child: _NoirFilmstripRail(
+                isPlaying: audio.isPlaying,
+                accent: t.primary,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Container(height: 1.4, color: t.primary.withValues(alpha: 0.8)),
+                      const SizedBox(height: 8),
+                      Expanded(
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            _coverImage(),
+                            if (audio.isBuffering)
+                              Container(
+                                color: Colors.black.withValues(alpha: 0.6),
+                                alignment: Alignment.center,
+                                child: CircularProgressIndicator(strokeWidth: 2.4, color: t.primary),
+                              ),
+                          ],
+                        ),
                       ),
-                    ),
+                      const SizedBox(height: 8),
+                      Container(height: 1.4, color: t.primary.withValues(alpha: 0.8)),
+                    ],
                   ),
-                  const SizedBox(height: 8),
-                  Container(height: 1.4, color: t.primary.withValues(alpha: 0.8)),
-                ],
+                ),
               ),
             ),
           ),

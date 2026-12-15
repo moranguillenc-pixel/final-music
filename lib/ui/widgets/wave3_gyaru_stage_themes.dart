@@ -837,7 +837,7 @@ class ZoeyHomeHero extends StatelessWidget {
 
                   // Skewed stage hero
                   SizedBox(
-                    height: 176,
+                    height: 192,
                     child: ClipPath(
                       clipper: const SkewedCutClipper(slant: 16),
                       child: Stack(
@@ -846,7 +846,7 @@ class ZoeyHomeHero extends StatelessWidget {
                           Image.asset(
                             imgs[0],
                             fit: BoxFit.cover,
-                            alignment: const Alignment(0, -0.45),
+                            alignment: const Alignment(0, 0.08),
                             cacheWidth: 640,
                           ),
                           Container(
@@ -899,7 +899,7 @@ class ZoeyHomeHero extends StatelessWidget {
 
                   // 2 Backstage monitor frames
                   SizedBox(
-                    height: 76,
+                    height: 116,
                     child: Row(
                       children: [
                         Expanded(
@@ -1045,7 +1045,7 @@ class _StageMonitorTile extends StatelessWidget {
             Image.asset(
               asset,
               fit: BoxFit.cover,
-              alignment: const Alignment(0, -0.45),
+              alignment: const Alignment(0, -0.88),
               cacheWidth: 420,
             ),
             Container(

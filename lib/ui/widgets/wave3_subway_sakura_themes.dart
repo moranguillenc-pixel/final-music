@@ -278,7 +278,7 @@ class ShinHaeinHomeHero extends StatelessWidget {
 
                   // 2 Ticket stub tiles
                   SizedBox(
-                    height: 76,
+                    height: 110,
                     child: Row(
                       children: [
                         Expanded(
@@ -418,7 +418,7 @@ class _TicketStubTile extends StatelessWidget {
             Image.asset(
               asset,
               fit: BoxFit.cover,
-              alignment: const Alignment(0, -0.45),
+              alignment: const Alignment(0, -0.78),
               cacheWidth: 420,
             ),
             Container(

@@ -334,7 +334,7 @@ class FarCryHomeHero extends StatelessWidget {
 
             // Two stamped region postcards
             SizedBox(
-              height: 76,
+              height: 108,
               child: Row(
                 children: [
                   Expanded(

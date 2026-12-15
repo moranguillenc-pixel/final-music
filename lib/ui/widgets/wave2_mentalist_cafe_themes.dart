@@ -299,7 +299,7 @@ class PatrickJaneHomeHero extends StatelessWidget {
 
           // Pinned clues row
           SizedBox(
-            height: 76,
+            height: 110,
             child: Row(
               children: [
                 Expanded(
@@ -440,7 +440,7 @@ class _CluePolaroid extends StatelessWidget {
             Image.asset(
               asset,
               fit: BoxFit.cover,
-              alignment: const Alignment(0, -0.55),
+              alignment: const Alignment(0, -0.78),
               cacheWidth: 420,
             ),
             Positioned(
