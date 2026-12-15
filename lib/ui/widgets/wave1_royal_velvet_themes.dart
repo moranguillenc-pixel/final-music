@@ -513,7 +513,7 @@ class _ImperialArchFrameState extends State<_ImperialArchFrame>
     WidgetsBinding.instance.addObserver(this);
     _ctrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 2600),
+      duration: const Duration(milliseconds: 4200),
     );
   }
 
@@ -543,7 +543,7 @@ class _ImperialArchFrameState extends State<_ImperialArchFrame>
         TickerMode.valuesOf(context).enabled &&
         !MediaQuery.disableAnimationsOf(context);
     if (shouldRun && !_ctrl.isAnimating) {
-      _ctrl.repeat(reverse: true);
+      _ctrl.repeat();
     } else if (!shouldRun && _ctrl.isAnimating) {
       _ctrl.stop();
     }
@@ -562,37 +562,256 @@ class _ImperialArchFrameState extends State<_ImperialArchFrame>
       child: AnimatedBuilder(
         animation: _ctrl,
         builder: (_, child) {
-          final pulse = widget.isPlaying ? _ctrl.value : 0.0;
-          return Container(
-            decoration: BoxDecoration(
-              borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(180),
-                bottom: Radius.circular(14),
-              ),
-              border: Border.all(
-                color: Color.lerp(widget.goldColor, widget.accentColor, pulse * 0.35)!,
-                width: 2.4,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: widget.goldColor.withValues(alpha: 0.16 + 0.16 * pulse),
-                  blurRadius: 16 + 10 * pulse,
+          final t = _ctrl.value;
+          final pulse = widget.isPlaying
+              ? 0.5 + 0.5 * math.sin(t * 2 * math.pi)
+              : 0.0;
+          return Stack(
+            clipBehavior: Clip.none,
+            children: [
+              // Subtle golden sunburst aura behind the arch
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: CustomPaint(
+                    painter: _ThemysciraAuraPainter(
+                      progress: t,
+                      goldColor: widget.goldColor,
+                      crimsonColor: widget.accentColor,
+                      active: widget.isPlaying,
+                    ),
+                  ),
                 ),
-              ],
-            ),
-            child: ClipRRect(
-              borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(178),
-                bottom: Radius.circular(12),
               ),
-              child: child,
-            ),
+              Container(
+                decoration: BoxDecoration(
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(180),
+                    bottom: Radius.circular(14),
+                  ),
+                  border: Border.all(
+                    color: Color.lerp(
+                      widget.goldColor,
+                      const Color(0xFFFFE58F),
+                      pulse * 0.55,
+                    )!,
+                    width: 2.4,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: widget.goldColor.withValues(alpha: 0.22 + 0.22 * pulse),
+                      blurRadius: 16 + 10 * pulse,
+                    ),
+                  ],
+                ),
+                child: ClipRRect(
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(178),
+                    bottom: Radius.circular(12),
+                  ),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      child!,
+                      // Rising golden Lasso of Truth sparks inside frame
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: CustomPaint(
+                            painter: _LassoSparksPainter(
+                              progress: t,
+                              goldColor: widget.goldColor,
+                              active: widget.isPlaying,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
           );
         },
         child: widget.child,
       ),
     );
   }
+}
+
+class _ThemysciraAuraPainter extends CustomPainter {
+  final double progress;
+  final Color goldColor;
+  final Color crimsonColor;
+  final bool active;
+
+  const _ThemysciraAuraPainter({
+    required this.progress,
+    required this.goldColor,
+    required this.crimsonColor,
+    required this.active,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height * 0.42);
+    final maxR = math.max(size.width, size.height) * 0.62;
+    final rayCount = 12;
+    final rot = active ? progress * math.pi * 2 / rayCount : 0.0;
+    final rayAlpha = active ? 0.18 : 0.07;
+
+    for (int i = 0; i < rayCount; i++) {
+      final a = rot + i * (2 * math.pi / rayCount);
+      final p = Path()
+        ..moveTo(center.dx, center.dy)
+        ..lineTo(
+          center.dx + math.cos(a - 0.07) * maxR,
+          center.dy + math.sin(a - 0.07) * maxR,
+        )
+        ..lineTo(
+          center.dx + math.cos(a + 0.07) * maxR,
+          center.dy + math.sin(a + 0.07) * maxR,
+        )
+        ..close();
+      canvas.drawPath(
+        p,
+        Paint()
+          ..color = (i.isEven ? goldColor : crimsonColor)
+              .withValues(alpha: rayAlpha),
+      );
+    }
+
+    // Golden Lasso of Truth energy comet orbiting the arch top
+    if (active) {
+      final arcRect = Rect.fromLTWH(0, 0, size.width, size.height);
+      final rrect = RRect.fromRectAndCorners(
+        arcRect,
+        topLeft: const Radius.circular(180),
+        topRight: const Radius.circular(180),
+        bottomLeft: const Radius.circular(14),
+        bottomRight: const Radius.circular(14),
+      );
+      final path = Path()..addRRect(rrect);
+      final metrics = path.computeMetrics().toList();
+      if (metrics.isNotEmpty) {
+        final metric = metrics.first;
+        final total = metric.length;
+        final head = (progress * total) % total;
+        final tailLen = total * 0.18;
+        final start = (head - tailLen).clamp(0.0, total);
+        final seg = metric.extractPath(start, head);
+        canvas.drawPath(
+          seg,
+          Paint()
+            ..color = const Color(0xFFFFF0A6).withValues(alpha: 0.92)
+            ..strokeWidth = 3.2
+            ..strokeCap = StrokeCap.round
+            ..style = PaintingStyle.stroke,
+        );
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _ThemysciraAuraPainter oldDelegate) =>
+      oldDelegate.progress != progress || oldDelegate.active != active;
+}
+
+class _LassoSparksPainter extends CustomPainter {
+  final double progress;
+  final Color goldColor;
+  final bool active;
+
+  const _LassoSparksPainter({
+    required this.progress,
+    required this.goldColor,
+    required this.active,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final baseAlpha = active ? 0.65 : 0.2;
+    for (int i = 0; i < 10; i++) {
+      final seed = (i * 0.371) % 1.0;
+      final t = (progress + seed) % 1.0;
+      final x = ((i * 0.27 + 0.08) % 0.84 + 0.08) * size.width +
+          math.sin(t * 2 * math.pi + i) * 8;
+      final y = size.height * (1.0 - t);
+      final fade = math.sin(t * math.pi).clamp(0.0, 1.0);
+      final r = 1.8 + (i % 3) * 0.9;
+      canvas.drawCircle(
+        Offset(x, y),
+        r,
+        Paint()..color = goldColor.withValues(alpha: baseAlpha * fade),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _LassoSparksPainter oldDelegate) =>
+      oldDelegate.progress != progress || oldDelegate.active != active;
+}
+
+class _AmazonTiaraCrest extends StatelessWidget {
+  final Color goldColor;
+  final Color crimsonColor;
+
+  const _AmazonTiaraCrest({
+    required this.goldColor,
+    required this.crimsonColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 92,
+      height: 20,
+      child: CustomPaint(
+        painter: _AmazonTiaraPainter(
+          goldColor: goldColor,
+          crimsonColor: crimsonColor,
+        ),
+      ),
+    );
+  }
+}
+
+class _AmazonTiaraPainter extends CustomPainter {
+  final Color goldColor;
+  final Color crimsonColor;
+
+  const _AmazonTiaraPainter({
+    required this.goldColor,
+    required this.crimsonColor,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final midX = size.width / 2;
+    final tiara = Path()
+      ..moveTo(4, size.height - 2)
+      ..lineTo(midX - 18, size.height - 6)
+      ..lineTo(midX, 2)
+      ..lineTo(midX + 18, size.height - 6)
+      ..lineTo(size.width - 4, size.height - 2)
+      ..lineTo(midX + 14, size.height - 1)
+      ..lineTo(midX, 8)
+      ..lineTo(midX - 14, size.height - 1)
+      ..close();
+    canvas.drawPath(tiara, Paint()..color = goldColor);
+
+    // Crimson center star gem
+    final star = Path()
+      ..moveTo(midX, 7)
+      ..lineTo(midX + 3.2, 12.5)
+      ..lineTo(midX, 16)
+      ..lineTo(midX - 3.2, 12.5)
+      ..close();
+    canvas.drawPath(star, Paint()..color = crimsonColor);
+  }
+
+  @override
+  bool shouldRepaint(covariant _AmazonTiaraPainter oldDelegate) =>
+      oldDelegate.goldColor != goldColor ||
+      oldDelegate.crimsonColor != crimsonColor;
 }
 
 class WonderWomanHomeHero extends StatelessWidget {
@@ -623,17 +842,19 @@ class WonderWomanHomeHero extends StatelessWidget {
           top: const Radius.circular(30),
           bottom: Radius.circular(t.cardRadius),
         ),
-        border: Border.all(color: t.secondary.withValues(alpha: 0.65), width: 1.4),
+        border: Border.all(color: t.primary.withValues(alpha: 0.65), width: 1.4),
       ),
       child: Column(
         children: [
+          _AmazonTiaraCrest(goldColor: t.primary, crimsonColor: t.secondary),
+          const SizedBox(height: 4),
           Text(
-            audio.isPlaying ? '✦  THEMYSCIRA • LIVE  ✦' : '✦  THEMYSCIRA  ✦',
+            audio.isPlaying ? '✦  THEMYSCIRA • LASSO ACTIVE  ✦' : '✦  THEMYSCIRA  ✦',
             style: t.monoFont(TextStyle(
               fontSize: 10,
               fontWeight: FontWeight.w700,
               letterSpacing: 2.0,
-              color: t.secondary,
+              color: t.primary,
             )),
           ),
           const SizedBox(height: 10),
@@ -643,8 +864,8 @@ class WonderWomanHomeHero extends StatelessWidget {
             width: double.infinity,
             child: _ImperialArchFrame(
               isPlaying: audio.isPlaying,
-              goldColor: t.secondary,
-              accentColor: t.primary,
+              goldColor: t.primary,
+              accentColor: t.secondary,
               child: Stack(
                 fit: StackFit.expand,
                 children: [
@@ -856,13 +1077,15 @@ class WonderWomanPlayerStage extends StatelessWidget {
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
+        _AmazonTiaraCrest(goldColor: t.primary, crimsonColor: t.secondary),
+        const SizedBox(height: 4),
         Text(
-          audio.isBuffering ? '✦  CARGANDO  ✦' : '✦  THEMYSCIRA  ✦',
+          audio.isBuffering ? '✦  CARGANDO  ✦' : '✦  THEMYSCIRA • LASSO OF TRUTH  ✦',
           style: t.monoFont(TextStyle(
-            fontSize: 10.5,
+            fontSize: 10,
             fontWeight: FontWeight.w700,
-            letterSpacing: 2.2,
-            color: t.secondary,
+            letterSpacing: 2.0,
+            color: t.primary,
           )),
         ),
         const SizedBox(height: 12),
@@ -872,8 +1095,8 @@ class WonderWomanPlayerStage extends StatelessWidget {
               aspectRatio: 0.88,
               child: _ImperialArchFrame(
                 isPlaying: audio.isPlaying,
-                goldColor: t.secondary,
-                accentColor: t.primary,
+                goldColor: t.primary,
+                accentColor: t.secondary,
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
