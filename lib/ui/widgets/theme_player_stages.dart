@@ -12,6 +12,9 @@ import 'batman_hud_widgets.dart';
 import 'nightwing_kinetic_widgets.dart';
 import 'r6_tactical_widgets.dart';
 import 'tactile_interactive.dart';
+import 'wave1_comic_themes.dart';
+import 'wave1_noir_energy_themes.dart';
+import 'wave1_royal_velvet_themes.dart';
 
 /// Renders the visual centerpiece (cover + character-specific framing & title)
 /// for each of the 12 themes so every character has a distinct layout, geometry,
@@ -89,11 +92,31 @@ class ThemePlayerStage extends StatelessWidget {
           track: track,
           enableHero: enableHero,
         ),
-      AppThemeId.spiderman => _buildSpiderman(),
-      AppThemeId.blackCat => _buildBlackCat(),
+      AppThemeId.spiderman => SpiderManPlayerStage(
+          tokens: tokens,
+          audio: audio,
+          track: track,
+          enableHero: enableHero,
+        ),
+      AppThemeId.blackCat => BlackCatPlayerStage(
+          tokens: tokens,
+          audio: audio,
+          track: track,
+          enableHero: enableHero,
+        ),
       AppThemeId.floresMarchitas => _buildFloresMarchitas(),
-      AppThemeId.goku => _buildGoku(),
-      AppThemeId.rogue => _buildRogue(),
+      AppThemeId.goku => GokuPlayerStage(
+          tokens: tokens,
+          audio: audio,
+          track: track,
+          enableHero: enableHero,
+        ),
+      AppThemeId.rogue => RoguePlayerStage(
+          tokens: tokens,
+          audio: audio,
+          track: track,
+          enableHero: enableHero,
+        ),
       AppThemeId.farCry5 => _buildFarCry(),
       AppThemeId.adaWong => _buildAdaWong(),
       AppThemeId.nightwing => NightwingKineticPlayerStage(
@@ -108,8 +131,18 @@ class ThemePlayerStage extends StatelessWidget {
           track: track,
           enableHero: enableHero,
         ),
-      AppThemeId.catwoman => _buildCatwoman(),
-      AppThemeId.wonderWoman => _buildWonderWoman(),
+      AppThemeId.catwoman => CatwomanPlayerStage(
+          tokens: tokens,
+          audio: audio,
+          track: track,
+          enableHero: enableHero,
+        ),
+      AppThemeId.wonderWoman => WonderWomanPlayerStage(
+          tokens: tokens,
+          audio: audio,
+          track: track,
+          enableHero: enableHero,
+        ),
       AppThemeId.marin => _buildSpiderman(),
       AppThemeId.zoey => _buildGoku(),
       AppThemeId.nick => _buildRainbowSix(),
@@ -503,119 +536,6 @@ class ThemePlayerStage extends StatelessWidget {
     );
   }
 
-  // 6. ROGUE — 90s Trading Card border + vertical X-GENE power-bar meter + Bangers title
-  Widget _buildRogue() {
-    final t = tokens;
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        Flexible(
-          child: Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: t.surface,
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(color: t.primary, width: 2.5),
-              boxShadow: [
-                BoxShadow(
-                  color: t.secondary,
-                  offset: const Offset(5, 5),
-                  blurRadius: 0,
-                ),
-              ],
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: AspectRatio(
-                    aspectRatio: 1,
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(3),
-                      child: _coverImage(width: double.infinity, height: double.infinity),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                SizedBox(
-                  width: 28,
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        'X',
-                        style: GoogleFonts.bangers(
-                          fontSize: 15,
-                          color: t.primary,
-                        ),
-                      ),
-                      Expanded(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 6),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                            children: List.generate(8, (i) {
-                              final filled = audio.isPlaying ? i >= 2 : i >= 5;
-                              return Container(
-                                height: 7,
-                                decoration: BoxDecoration(
-                                  color: filled
-                                      ? (i < 4 ? t.primary : t.secondary)
-                                      : t.border.withValues(alpha: 0.4),
-                                  borderRadius: BorderRadius.circular(1.5),
-                                ),
-                              );
-                            }),
-                          ),
-                        ),
-                      ),
-                      Text(
-                        '90s',
-                        style: t.monoFont(TextStyle(
-                          fontSize: 8.5,
-                          fontWeight: FontWeight.w700,
-                          color: t.textMuted,
-                        )),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 16),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: Text(
-            track?.title ?? 'Sin pista activa',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: t.headingFont(TextStyle(
-              fontSize: 25,
-              letterSpacing: 0.9,
-              color: t.textPrimary,
-            )),
-          ),
-        ),
-        const SizedBox(height: 2),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: Text(
-            track?.displayArtist ?? 'Elige una canción',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: t.monoFont(TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              color: t.primary,
-            )),
-          ),
-        ),
-        _errorBanner(),
-      ],
-    );
-  }
-
   // 7. FAR CRY — ON AIR 104.5 FM bar + Cassette Deck with twin reels + FM dial scale
   Widget _buildFarCry() {
     final t = tokens;
@@ -992,55 +912,6 @@ class ThemePlayerStage extends StatelessWidget {
     );
   }
 
-  // 11. CATWOMAN — Diamond/Octagon jewel-beveled cover + centered Syne title
-  Widget _buildCatwoman() {
-    final t = tokens;
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        Flexible(
-          child: Center(
-            child: AspectRatio(
-              aspectRatio: 1,
-              child: CustomPaint(
-                foregroundPainter: _OctagonBorderPainter(color: t.primary, strokeWidth: 2),
-                child: ClipPath(
-                  clipper: _DiamondBevelClipper(),
-                  child: _coverImage(width: double.infinity, height: double.infinity),
-                ),
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(height: 16),
-        Text(
-          track?.title ?? 'Sin pista activa',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          textAlign: TextAlign.center,
-          style: t.headingFont(TextStyle(
-            fontSize: 23,
-            fontWeight: FontWeight.w700,
-            color: t.textPrimary,
-          )),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          (track?.displayArtist ?? 'Elige una canción').toUpperCase(),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          textAlign: TextAlign.center,
-          style: t.monoFont(TextStyle(
-            fontSize: 11,
-            letterSpacing: 1.5,
-            color: t.secondary,
-          )),
-        ),
-        _errorBanner(align: TextAlign.center),
-      ],
-    );
-  }
-
   // 12. WONDER WOMAN — Arched gold-bordered Themyscira cover + centered Cinzel title
   Widget _buildWonderWoman() {
     final t = tokens;
@@ -1352,26 +1223,6 @@ class _DiamondBevelClipper extends CustomClipper<Path> {
   @override
   bool shouldReclip(covariant _DiamondBevelClipper oldClipper) =>
       oldClipper.cut != cut;
-}
-
-class _OctagonBorderPainter extends CustomPainter {
-  final Color color;
-  final double strokeWidth;
-  const _OctagonBorderPainter({required this.color, required this.strokeWidth});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final path = const _DiamondBevelClipper().getClip(size);
-    final p = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = strokeWidth;
-    canvas.drawPath(path, p);
-  }
-
-  @override
-  bool shouldRepaint(covariant _OctagonBorderPainter oldDelegate) =>
-      oldDelegate.color != color;
 }
 
 class _ReticleBracketsPainter extends CustomPainter {

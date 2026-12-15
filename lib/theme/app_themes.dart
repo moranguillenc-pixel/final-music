@@ -53,6 +53,12 @@ enum ThemePlaybackEffect {
   radarSweep,
   reticlePulse,
   kineticStreak,
+  spiderSense,
+  xGeneMeter,
+  filmReel,
+  kiAura,
+  jewelGlint,
+  imperialGlow,
   energyAura,
   softBreath,
 }
@@ -91,6 +97,48 @@ class ThemeMotion {
     curve: Curves.easeOutBack,
     playbackEffect: ThemePlaybackEffect.kineticStreak,
     pressedScale: 0.92,
+  );
+
+  static const spiderComic = ThemeMotion(
+    duration: Duration(milliseconds: 180),
+    curve: Curves.easeOutBack,
+    playbackEffect: ThemePlaybackEffect.spiderSense,
+    pressedScale: 0.92,
+  );
+
+  static const rogueCard = ThemeMotion(
+    duration: Duration(milliseconds: 190),
+    curve: Curves.easeOutCubic,
+    playbackEffect: ThemePlaybackEffect.xGeneMeter,
+    pressedScale: 0.94,
+  );
+
+  static const blackCatFilm = ThemeMotion(
+    duration: Duration(milliseconds: 240),
+    curve: Curves.easeInOutCubic,
+    playbackEffect: ThemePlaybackEffect.filmReel,
+    pressedScale: 0.95,
+  );
+
+  static const gokuUltra = ThemeMotion(
+    duration: Duration(milliseconds: 210),
+    curve: Curves.easeOutExpo,
+    playbackEffect: ThemePlaybackEffect.kiAura,
+    pressedScale: 0.92,
+  );
+
+  static const catwomanVelvet = ThemeMotion(
+    duration: Duration(milliseconds: 230),
+    curve: Curves.easeOutCubic,
+    playbackEffect: ThemePlaybackEffect.jewelGlint,
+    pressedScale: 0.94,
+  );
+
+  static const wonderImperial = ThemeMotion(
+    duration: Duration(milliseconds: 250),
+    curve: Curves.easeOutCubic,
+    playbackEffect: ThemePlaybackEffect.imperialGlow,
+    pressedScale: 0.95,
   );
 
   static ThemeMotion lerp(ThemeMotion a, ThemeMotion b, double t) {
@@ -409,6 +457,8 @@ final Map<AppThemeId, AppThemeTokens> appThemes = {
     bodyFont: (s) => GoogleFonts.dmSans(textStyle: s),
     headingFont: (s) => GoogleFonts.anton(textStyle: s),
     monoFont: (s) => GoogleFonts.spaceMono(textStyle: s),
+    shape: ThemeShape.comic,
+    motion: ThemeMotion.spiderComic,
   ),
   AppThemeId.blackCat: AppThemeTokens(
     id: AppThemeId.blackCat,
@@ -438,6 +488,8 @@ final Map<AppThemeId, AppThemeTokens> appThemes = {
     bodyFont: (s) => GoogleFonts.inter(textStyle: s),
     headingFont: (s) => GoogleFonts.bodoniModa(textStyle: s),
     monoFont: (s) => GoogleFonts.ibmPlexMono(textStyle: s),
+    shape: ThemeShape.filmstrip,
+    motion: ThemeMotion.blackCatFilm,
   ),
   AppThemeId.rogue: AppThemeTokens(
     id: AppThemeId.rogue,
@@ -467,6 +519,8 @@ final Map<AppThemeId, AppThemeTokens> appThemes = {
     bodyFont: (s) => GoogleFonts.rubik(textStyle: s),
     headingFont: (s) => GoogleFonts.bangers(textStyle: s),
     monoFont: (s) => GoogleFonts.jetBrainsMono(textStyle: s),
+    shape: ThemeShape.comic,
+    motion: ThemeMotion.rogueCard,
   ),
   AppThemeId.floresMarchitas: AppThemeTokens(
     id: AppThemeId.floresMarchitas,
@@ -554,6 +608,8 @@ final Map<AppThemeId, AppThemeTokens> appThemes = {
     bodyFont: (s) => GoogleFonts.plusJakartaSans(textStyle: s),
     headingFont: (s) => GoogleFonts.syne(textStyle: s),
     monoFont: (s) => GoogleFonts.spaceMono(textStyle: s),
+    shape: ThemeShape.chamfer,
+    motion: ThemeMotion.catwomanVelvet,
   ),
   AppThemeId.wonderWoman: AppThemeTokens(
     id: AppThemeId.wonderWoman,
@@ -583,6 +639,8 @@ final Map<AppThemeId, AppThemeTokens> appThemes = {
     bodyFont: (s) => GoogleFonts.plusJakartaSans(textStyle: s),
     headingFont: (s) => GoogleFonts.cinzel(textStyle: s),
     monoFont: (s) => GoogleFonts.cormorantGaramond(textStyle: s),
+    shape: ThemeShape.arch,
+    motion: ThemeMotion.wonderImperial,
   ),
   AppThemeId.goku: AppThemeTokens(
     id: AppThemeId.goku,
@@ -612,6 +670,8 @@ final Map<AppThemeId, AppThemeTokens> appThemes = {
     bodyFont: (s) => GoogleFonts.spaceGrotesk(textStyle: s),
     headingFont: (s) => GoogleFonts.chakraPetch(textStyle: s),
     monoFont: (s) => GoogleFonts.jetBrainsMono(textStyle: s),
+    shape: ThemeShape.skewed,
+    motion: ThemeMotion.gokuUltra,
   ),
   AppThemeId.farCry5: AppThemeTokens(
     id: AppThemeId.farCry5,

@@ -7,6 +7,9 @@ import 'batman_hud_widgets.dart';
 import 'nightwing_kinetic_widgets.dart';
 import 'r6_tactical_widgets.dart';
 import 'tactile_interactive.dart';
+import 'wave1_comic_themes.dart';
+import 'wave1_noir_energy_themes.dart';
+import 'wave1_royal_velvet_themes.dart';
 
 /// Bespoke Stitch-inspired Hero banners for Batman, Spider-Man, and Rogue X-Men.
 /// Uses the user's curated 3-slot `galleryAssets` while sharing a single clean
@@ -40,15 +43,30 @@ class StitchThemeHero extends StatelessWidget {
           onPlayToggle: onPlayToggle,
           onShuffle: onShuffle,
         ),
-      AppThemeId.spiderman => _buildSpiderManHero(context),
-      AppThemeId.rogue => _buildRogueHero(context),
-      AppThemeId.blackCat => _buildBlackCatFilmstripHero(),
+      AppThemeId.spiderman => SpiderManHomeHero(
+          tokens: tokens,
+          audio: audio,
+          onPlayToggle: onPlayToggle,
+          onShuffle: onShuffle,
+        ),
+      AppThemeId.rogue => RogueHomeHero(
+          tokens: tokens,
+          audio: audio,
+          onPlayToggle: onPlayToggle,
+          onShuffle: onShuffle,
+        ),
+      AppThemeId.blackCat => BlackCatHomeHero(
+          tokens: tokens,
+          audio: audio,
+          onPlayToggle: onPlayToggle,
+          onShuffle: onShuffle,
+        ),
       AppThemeId.floresMarchitas => _buildPetalHerbariumHero(),
-      AppThemeId.goku => _buildDiagonalEnergyHero(
-          label1: 'ULTRA INSTINCT',
-          label2: 'KI // 02',
-          label3: 'AURA // 03',
-          showGlow: true,
+      AppThemeId.goku => GokuHomeHero(
+          tokens: tokens,
+          audio: audio,
+          onPlayToggle: onPlayToggle,
+          onShuffle: onShuffle,
         ),
       AppThemeId.nightwing => NightwingKineticHomeHero(
           tokens: tokens,
@@ -66,17 +84,18 @@ class StitchThemeHero extends StatelessWidget {
           align2: const Alignment(0, -0.82),
           align3: const Alignment(0, -0.55),
         ),
-      AppThemeId.catwoman => _buildEditorialGalleryHero(
-          slot1Tag: 'HEIST 01',
-          slot2Tag: 'VELVET 02',
-          slot3Tag: 'GOTHAM 03',
-          displayTitle: 'GOTHAM\nVELVET',
-          diamondSlot1: true,
-          align1: const Alignment(0, -0.60),
-          align2: const Alignment(0, -0.55),
-          align3: const Alignment(0, -0.82),
+      AppThemeId.catwoman => CatwomanHomeHero(
+          tokens: tokens,
+          audio: audio,
+          onPlayToggle: onPlayToggle,
+          onShuffle: onShuffle,
         ),
-      AppThemeId.wonderWoman => _buildImperialGalleryHero(),
+      AppThemeId.wonderWoman => WonderWomanHomeHero(
+          tokens: tokens,
+          audio: audio,
+          onPlayToggle: onPlayToggle,
+          onShuffle: onShuffle,
+        ),
       AppThemeId.farCry5 => _buildPostcardSagaHero(),
       AppThemeId.marin => _buildEditorialGalleryHero(
           slot1Tag: 'GYARU 01',
@@ -184,343 +203,6 @@ class StitchThemeHero extends StatelessWidget {
     );
   }
 
-
-  // ---------------------------------------------------------------------------
-  // SPIDER-MAN — Daily Bugle Asymmetric Comic Panel + Solid Offset Shadows
-  // ---------------------------------------------------------------------------
-  Widget _buildSpiderManHero(BuildContext context) {
-    final t = tokens;
-    final imgs = t.galleryAssets;
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: t.surface,
-        borderRadius: BorderRadius.circular(t.cardRadius),
-        border: Border.all(color: t.border, width: 2),
-        boxShadow: [
-          BoxShadow(color: t.primary, offset: const Offset(4, 4), blurRadius: 0),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Left copy & chunky comic buttons
-              Expanded(
-                flex: 7,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 7, vertical: 2),
-                      color: t.secondary,
-                      child: Text(
-                        t.heroTag,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: t.monoFont(TextStyle(
-                          fontSize: 9.5,
-                          fontWeight: FontWeight.w700,
-                          color: t.bg,
-                        )),
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        'FRIENDLY\nNEIGHBORHOOD',
-                        style: t.headingFont(TextStyle(
-                          fontSize: 23,
-                          height: 1.04,
-                          letterSpacing: 0.6,
-                          color: t.textPrimary,
-                        )),
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    _nowQueueRow(t),
-                    const SizedBox(height: 10),
-                    _comicOffsetButton(
-                      t: t,
-                      label: audio.isPlaying ? 'PAUSAR' : 'REPRODUCIR',
-                      bg: t.primary,
-                      fg: Colors.white,
-                      shadowColor: t.border,
-                      icon: audio.isPlaying
-                          ? Icons.pause_rounded
-                          : Icons.play_arrow_rounded,
-                      onTap: onPlayToggle,
-                    ),
-                    const SizedBox(height: 8),
-                    _comicOffsetButton(
-                      t: t,
-                      label: 'MEZCLAR',
-                      bg: t.surfaceHigh,
-                      fg: t.textPrimary,
-                      shadowColor: t.secondary,
-                      icon: Icons.shuffle_rounded,
-                      iconColor: t.secondary,
-                      onTap: onShuffle,
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              // Right tall main comic splash panel (#1)
-              Expanded(
-                flex: 5,
-                child: Container(
-                  height: 224,
-                  decoration: BoxDecoration(
-                    border: Border.all(color: t.border, width: 2),
-                    boxShadow: [
-                      BoxShadow(
-                        color: t.secondary,
-                        offset: const Offset(4, 4),
-                        blurRadius: 0,
-                      ),
-                    ],
-                  ),
-                  child: Image.asset(
-                    imgs[0],
-                    fit: BoxFit.cover,
-                    alignment: const Alignment(0, -0.45),
-                    cacheWidth: 640,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          // Bottom twin comic vignette panels (#4 and #9)
-          Row(
-            children: [
-              Expanded(
-                child: _comicMiniPanel(
-                  t,
-                  imgs[1],
-                  'PANEL 02',
-                  t.primary,
-                  alignment: const Alignment(0, -0.50),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _comicMiniPanel(
-                  t,
-                  imgs[2],
-                  'PANEL 03',
-                  t.secondary,
-                  alignment: const Alignment(0, -0.35),
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _comicMiniPanel(
-    AppThemeTokens t,
-    String asset,
-    String label,
-    Color shadowColor, {
-    Alignment alignment = const Alignment(0, -0.45),
-  }) {
-    return Container(
-      height: 166,
-      decoration: BoxDecoration(
-        border: Border.all(color: t.border, width: 1.8),
-        boxShadow: [
-          BoxShadow(color: shadowColor, offset: const Offset(3, 3), blurRadius: 0),
-        ],
-      ),
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          Image.asset(
-            asset,
-            fit: BoxFit.cover,
-            alignment: alignment,
-            cacheWidth: 560,
-          ),
-          Positioned(
-            right: 4,
-            bottom: 4,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-              color: t.bg.withValues(alpha: 0.85),
-              child: Text(
-                label,
-                style: t.monoFont(TextStyle(
-                  fontSize: 8.5,
-                  fontWeight: FontWeight.w700,
-                  color: t.textPrimary,
-                )),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  // ---------------------------------------------------------------------------
-  // ROGUE X-MEN — 90s Trading Card + Foto 01 / 02 / 03 + Green/Gold Offset
-  // ---------------------------------------------------------------------------
-  Widget _buildRogueHero(BuildContext context) {
-    final t = tokens;
-    final imgs = t.galleryAssets;
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: t.surface,
-        borderRadius: BorderRadius.circular(t.cardRadius),
-        border: Border.all(color: t.border, width: 2),
-        boxShadow: [
-          BoxShadow(color: t.primary, offset: const Offset(4, 4), blurRadius: 0),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Foto 01 Square Trading-Card portrait
-              Container(
-                width: 118,
-                height: 152,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(4),
-                  border: Border.all(color: t.primary, width: 2),
-                  boxShadow: [
-                    BoxShadow(
-                      color: t.secondary,
-                      offset: const Offset(3, 3),
-                      blurRadius: 0,
-                    ),
-                  ],
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: Image.asset(
-                  imgs[0],
-                  fit: BoxFit.cover,
-                  alignment: const Alignment(0, -0.55),
-                  cacheWidth: 520,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      t.heroTag,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: t.monoFont(TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700,
-                        color: t.secondary,
-                        letterSpacing: 0.9,
-                      )),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      t.heroTitle,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: t.headingFont(TextStyle(
-                        fontSize: 31,
-                        height: 1.02,
-                        letterSpacing: 1.1,
-                        color: t.textPrimary,
-                      )),
-                    ),
-                    const SizedBox(height: 6),
-                    _nowQueueRow(t),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          // Foto 02 & Foto 03 90s trading-card gallery strip
-          Row(
-            children: [
-              Expanded(
-                child: _rogueSlotTile(t, imgs[1], 'FOTO 02', t.primary),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _rogueSlotTile(t, imgs[2], 'FOTO 03', t.secondary),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          _actionButtonsRow(t, hardShadow: true),
-        ],
-      ),
-    );
-  }
-
-  Widget _rogueSlotTile(
-    AppThemeTokens t,
-    String asset,
-    String label,
-    Color borderCol,
-  ) {
-    return Container(
-      height: 168,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: borderCol, width: 1.8),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          Image.asset(
-            asset,
-            fit: BoxFit.cover,
-            alignment: const Alignment(0, -0.60),
-            cacheWidth: 560,
-          ),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  Colors.transparent,
-                  t.bg.withValues(alpha: 0.72),
-                ],
-              ),
-            ),
-          ),
-          Positioned(
-            left: 7,
-            bottom: 5,
-            child: Text(
-              label,
-              style: t.monoFont(TextStyle(
-                fontSize: 9.5,
-                fontWeight: FontWeight.w700,
-                color: t.secondary,
-              )),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 
   // ---------------------------------------------------------------------------
   // TACTICAL CAM HERO (Rainbow Six Siege: Caveira, Mira, Ela)
@@ -1286,53 +968,6 @@ class StitchThemeHero extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-
-  Widget _comicOffsetButton({
-    required AppThemeTokens t,
-    required String label,
-    required Color bg,
-    required Color fg,
-    required Color shadowColor,
-    required IconData icon,
-    Color? iconColor,
-    required VoidCallback onTap,
-  }) {
-    return TactileInteractive(
-      onTap: onTap,
-      pressedScale: 0.95,
-      builder: (_, _, _) => Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color: bg,
-          borderRadius: BorderRadius.circular(2),
-          border: Border.all(color: t.border, width: 1.8),
-          boxShadow: [
-            BoxShadow(color: shadowColor, offset: const Offset(3, 3), blurRadius: 0),
-          ],
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(icon, size: 17, color: iconColor ?? fg),
-            const SizedBox(width: 6),
-            Flexible(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: t.bodyFont(TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                  color: fg,
-                )),
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 

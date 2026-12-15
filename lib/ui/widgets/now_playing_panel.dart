@@ -306,8 +306,17 @@ class _NowPlayingPanelState extends State<NowPlayingPanel> {
               duration: audio.duration,
               activeColor: t.primary,
               inactiveColor: t.textMuted.withValues(alpha: 0.28),
-              thumbColor: t.id == AppThemeId.batman ? t.secondary : Colors.white,
-              angularBars: t.shape == ThemeShape.chamfer || t.shape == ThemeShape.torn,
+              thumbColor: (t.id == AppThemeId.batman ||
+                      t.id == AppThemeId.spiderman ||
+                      t.id == AppThemeId.rogue ||
+                      t.id == AppThemeId.goku ||
+                      t.id == AppThemeId.wonderWoman)
+                  ? t.secondary
+                  : Colors.white,
+              angularBars: t.shape == ThemeShape.chamfer ||
+                  t.shape == ThemeShape.torn ||
+                  t.shape == ThemeShape.filmstrip ||
+                  t.shape == ThemeShape.comic,
               onSeek: (d) {
                 audio.seek(d);
                 _scheduleWavesAutoHide();
