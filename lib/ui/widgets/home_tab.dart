@@ -94,103 +94,111 @@ class _HomeTabState extends State<HomeTab> {
       color: t.primary,
       onRefresh: _loadStats,
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(18, 16, 18, 28),
+        padding: const EdgeInsets.only(bottom: 32),
         children: [
           _StaggeredEntrance(
             delayMs: 0,
             child: AnimatedBuilder(
-              animation: audio,
+              animation: Listenable.merge([audio, audio.settings]),
               builder: (_, _) => _buildHeroBanner(t, audio),
             ),
           ),
-          const SizedBox(height: 20),
-          _StaggeredEntrance(
-            delayMs: 60,
-            child: _sectionHeader(t, 'Accesos rápidos', '${audio.allTracks.length} temas'),
-          ),
-          const SizedBox(height: 10),
-          _StaggeredEntrance(
-            delayMs: 100,
-            child: _buildQuickAccessSection(t, quickItems),
-          ),
-          AnimatedBuilder(
-            animation: audio,
-            builder: (_, _) {
-              final mixes = audio.cachedMixes;
-              final recs = audio.cachedRecommendations;
-              final rec = audio.cachedRecent;
-              final tp = audio.cachedTop;
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (mixes.isNotEmpty) ...[
-                    const SizedBox(height: 24),
-                    _sectionHeader(
-                      t,
-                      'Mixes para ti',
-                      '',
-                      trailingAction: TextButton.icon(
-                        style: TextButton.styleFrom(
-                          foregroundColor: t.primary,
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                          minimumSize: Size.zero,
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                        onPressed: () => _showAllMixesSheet(context, audio),
-                        icon: const Icon(Icons.search_rounded, size: 15),
-                        label: Text(
-                          'Ver todos',
-                          style: t.bodyFont(TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: t.primary,
-                          )),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    _buildMixCarousel(t, audio, mixes),
-                  ],
-                  if (audio.isLoadingRecommendations && recs.isEmpty) ...[
-                    const SizedBox(height: 24),
-                    _sectionHeader(t, 'Recomendados para ti', ''),
-                    const SizedBox(height: 12),
-                    SizedBox(
-                      height: 80,
-                      child: Center(child: CircularProgressIndicator(color: t.primary, strokeWidth: 2)),
-                    ),
-                  ] else if (recs.isNotEmpty) ...[
-                    const SizedBox(height: 24),
-                    _sectionHeader(
-                      t,
-                      'Recomendados para ti',
-                      '',
-                      trailingAction: IconButton(
-                        tooltip: 'Actualizar recomendados',
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(),
-                        icon: Icon(Icons.refresh_rounded, size: 18, color: t.textMuted),
-                        onPressed: () => audio.refreshRecommendations(force: true),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    _buildRecommendationsCarousel(t, audio, recs),
-                  ],
-                  if (rec.isNotEmpty) ...[
-                    const SizedBox(height: 24),
-                    _sectionHeader(t, 'Escuchadas recientemente', ''),
-                    const SizedBox(height: 10),
-                    _buildTrackCarousel(t, audio, rec),
-                  ],
-                  if (tp.isNotEmpty) ...[
-                    const SizedBox(height: 24),
-                    _sectionHeader(t, 'Tus más escuchadas', ''),
-                    const SizedBox(height: 10),
-                    _buildTrackCarousel(t, audio, tp),
-                  ],
-                ],
-              );
-            },
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const SizedBox(height: 18),
+                _StaggeredEntrance(
+                  delayMs: 60,
+                  child: _sectionHeader(t, 'Accesos rápidos', '${audio.allTracks.length} temas'),
+                ),
+                const SizedBox(height: 10),
+                _StaggeredEntrance(
+                  delayMs: 100,
+                  child: _buildQuickAccessSection(t, quickItems),
+                ),
+                AnimatedBuilder(
+                  animation: audio,
+                  builder: (_, _) {
+                    final mixes = audio.cachedMixes;
+                    final recs = audio.cachedRecommendations;
+                    final rec = audio.cachedRecent;
+                    final tp = audio.cachedTop;
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (mixes.isNotEmpty) ...[
+                          const SizedBox(height: 24),
+                          _sectionHeader(
+                            t,
+                            'Mixes para ti',
+                            '',
+                            trailingAction: TextButton.icon(
+                              style: TextButton.styleFrom(
+                                foregroundColor: t.primary,
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              onPressed: () => _showAllMixesSheet(context, audio),
+                              icon: const Icon(Icons.search_rounded, size: 15),
+                              label: Text(
+                                'Ver todos',
+                                style: t.bodyFont(TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: t.primary,
+                                )),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          _buildMixCarousel(t, audio, mixes),
+                        ],
+                        if (audio.isLoadingRecommendations && recs.isEmpty) ...[
+                          const SizedBox(height: 24),
+                          _sectionHeader(t, 'Recomendados para ti', ''),
+                          const SizedBox(height: 12),
+                          SizedBox(
+                            height: 80,
+                            child: Center(child: CircularProgressIndicator(color: t.primary, strokeWidth: 2)),
+                          ),
+                        ] else if (recs.isNotEmpty) ...[
+                          const SizedBox(height: 24),
+                          _sectionHeader(
+                            t,
+                            'Recomendados para ti',
+                            '',
+                            trailingAction: IconButton(
+                              tooltip: 'Actualizar recomendados',
+                              padding: EdgeInsets.zero,
+                              constraints: const BoxConstraints(),
+                              icon: Icon(Icons.refresh_rounded, size: 18, color: t.textMuted),
+                              onPressed: () => audio.refreshRecommendations(force: true),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          _buildRecommendationsCarousel(t, audio, recs),
+                        ],
+                        if (rec.isNotEmpty) ...[
+                          const SizedBox(height: 24),
+                          _sectionHeader(t, 'Escuchadas recientemente', ''),
+                          const SizedBox(height: 10),
+                          _buildTrackCarousel(t, audio, rec),
+                        ],
+                        if (tp.isNotEmpty) ...[
+                          const SizedBox(height: 24),
+                          _sectionHeader(t, 'Tus más escuchadas', ''),
+                          const SizedBox(height: 10),
+                          _buildTrackCarousel(t, audio, tp),
+                        ],
+                      ],
+                    );
+                  },
+                ),
+              ],
+            ),
           ),
         ],
       ),

@@ -207,49 +207,59 @@ class BatmanHomeHero extends StatelessWidget {
     final t = tokens;
     final imgs = t.galleryAssets;
     final track = audio.currentTrack;
+    final slotIdx = audio.settings.bannerSlotIndex
+        .clamp(0, imgs.isEmpty ? 0 : imgs.length - 1);
+    final heroAsset = imgs.isNotEmpty ? imgs[slotIdx] : null;
+    final heroHeight = (MediaQuery.sizeOf(context).height * 0.56).clamp(360.0, 470.0);
 
-    // Portada de Cine centrada (sin maya / sin cajas pesadas) — Rojo Sangre & Blanco Hueso
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.55),
-            blurRadius: 28,
-            offset: const Offset(0, 12),
-          ),
-        ],
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: SizedBox(
-        height: 318,
-        width: double.infinity,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            if (imgs.isNotEmpty)
-              Image.asset(
-                imgs[0],
-                fit: BoxFit.cover,
-                alignment: const Alignment(0, -0.58),
-                cacheWidth: 900,
+    // True edge-to-edge cinema poster — zero box, fades into scrolled backdrop.
+    return SizedBox(
+      height: heroHeight,
+      width: double.infinity,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (heroAsset != null)
+            Image.asset(
+              heroAsset,
+              fit: BoxFit.cover,
+              alignment: const Alignment(0, -0.58),
+              cacheWidth: 960,
+            ),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                stops: const [0.0, 0.36, 0.72, 1.0],
+                colors: [
+                  t.bg.withValues(alpha: 0.25),
+                  Colors.transparent,
+                  t.bg.withValues(alpha: 0.76),
+                  t.bg.withValues(alpha: 0.0),
+                ],
               ),
-            // Deep obsidian-to-blood cinema vignette
-            DecoratedBox(
+            ),
+          ),
+          // Subtle bottom fade into the scrolled translucent backdrop
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: 160,
+            child: DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  stops: const [0.0, 0.38, 0.72, 1.0],
                   colors: [
-                    t.bg.withValues(alpha: 0.32),
                     Colors.transparent,
-                    t.bg.withValues(alpha: 0.80),
-                    t.bg.withValues(alpha: 0.96),
+                    t.bg.withValues(alpha: 0.85),
                   ],
                 ),
               ),
             ),
+          ),
             // Subtle top crimson status badge
             Positioned(
               top: 14,
@@ -425,7 +435,6 @@ class BatmanHomeHero extends StatelessWidget {
             ),
           ],
         ),
-      ),
     );
   }
 }
