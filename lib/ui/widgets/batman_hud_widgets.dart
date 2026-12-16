@@ -220,11 +220,25 @@ class BatmanHomeHero extends StatelessWidget {
         fit: StackFit.expand,
         children: [
           if (heroAsset != null)
-            Image.asset(
-              heroAsset,
-              fit: BoxFit.cover,
-              alignment: const Alignment(0, -0.58),
-              cacheWidth: 960,
+            ShaderMask(
+              shaderCallback: (bounds) => const LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                stops: [0.0, 0.50, 0.78, 1.0],
+                colors: [
+                  Colors.black,
+                  Colors.black,
+                  Color(0x55000000),
+                  Colors.transparent,
+                ],
+              ).createShader(bounds),
+              blendMode: BlendMode.dstIn,
+              child: Image.asset(
+                heroAsset,
+                fit: BoxFit.cover,
+                alignment: const Alignment(0, -0.58),
+                cacheWidth: 960,
+              ),
             ),
           DecoratedBox(
             decoration: BoxDecoration(
@@ -233,30 +247,11 @@ class BatmanHomeHero extends StatelessWidget {
                 end: Alignment.bottomCenter,
                 stops: const [0.0, 0.36, 0.72, 1.0],
                 colors: [
-                  t.bg.withValues(alpha: 0.25),
+                  t.bg.withValues(alpha: 0.24),
                   Colors.transparent,
-                  t.bg.withValues(alpha: 0.76),
-                  t.bg.withValues(alpha: 0.0),
+                  t.bg.withValues(alpha: 0.58),
+                  Colors.transparent,
                 ],
-              ),
-            ),
-          ),
-          // Subtle bottom fade into the scrolled translucent backdrop
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            height: 160,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Colors.transparent,
-                    t.bg.withValues(alpha: 0.85),
-                  ],
-                ),
               ),
             ),
           ),

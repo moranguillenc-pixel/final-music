@@ -74,16 +74,39 @@ class QueuePanel extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Expanded(
-                  child: Text(
-                    isFarCry ? '${t.queueTitle} • SIDE A' : t.queueTitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: t.headingFont(TextStyle(
-                      fontSize: isEditorial ? 22 : 19,
-                      fontWeight: FontWeight.w700,
-                      color: t.textPrimary,
-                      letterSpacing: isR6 || isComic ? 0.9 : 0,
-                    )),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        isFarCry ? '${t.queueTitle} • SIDE A' : t.queueTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: t.headingFont(TextStyle(
+                          fontSize: isEditorial ? 22 : 19,
+                          fontWeight: FontWeight.w700,
+                          color: t.textPrimary,
+                          letterSpacing: isR6 || isComic ? 0.9 : 0,
+                        )),
+                      ),
+                      if (upNext.isNotEmpty)
+                        Builder(builder: (_) {
+                          final totalSec = upNext.fold<int>(
+                            0,
+                            (sum, tr) => sum + tr.durationSeconds,
+                          );
+                          final mins = (totalSec / 60).round();
+                          final sub = mins > 0
+                              ? '${upNext.length} pistas • ~$mins min restantes'
+                              : '${upNext.length} pistas en cola';
+                          return Text(
+                            sub,
+                            style: t.monoFont(TextStyle(
+                              fontSize: 9.5,
+                              color: t.textMuted,
+                            )),
+                          );
+                        }),
+                    ],
                   ),
                 ),
                 const SizedBox(width: 8),

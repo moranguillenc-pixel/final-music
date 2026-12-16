@@ -10,6 +10,7 @@ import 'stitch_theme_heroes.dart';
 import 'tactile_interactive.dart';
 import 'theme_decorations.dart';
 import 'track_options_sheet.dart';
+import 'wrapped_screen.dart';
 
 class _QuickItem {
   final IconData icon;
@@ -72,8 +73,8 @@ class _HomeTabState extends State<HomeTab> {
       _QuickItem(
         icon: Icons.offline_pin_rounded,
         code: 'CH-02',
-        title: 'Modo Viaje',
-        subtitle: '$offlineCount offline',
+        title: 'Viaje',
+        subtitle: '$offlineCount',
         accent: t.secondary,
         onTap: () => audio.downloadNextForTravel(count: 25),
       ),
@@ -193,6 +194,66 @@ class _HomeTabState extends State<HomeTab> {
                           const SizedBox(height: 10),
                           _buildTrackCarousel(t, audio, tp),
                         ],
+                        const SizedBox(height: 24),
+                        InkWell(
+                          borderRadius: BorderRadius.circular(18),
+                          onTap: () => openWrappedScreen(context, audio.db),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 14,
+                            ),
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                colors: [
+                                  t.primary.withValues(alpha: 0.22),
+                                  t.surface.withValues(alpha: 0.85),
+                                ],
+                              ),
+                              borderRadius: BorderRadius.circular(18),
+                              border: Border.all(
+                                color: t.primary.withValues(alpha: 0.42),
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.auto_awesome_rounded,
+                                  color: t.primary,
+                                  size: 22,
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Tu Wrapped',
+                                        style: t.bodyFont(TextStyle(
+                                          fontSize: 13.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: t.textPrimary,
+                                        )),
+                                      ),
+                                      Text(
+                                        'Horas escuchadas, artistas y canciones top',
+                                        style: t.bodyFont(TextStyle(
+                                          fontSize: 11,
+                                          color: t.textMuted,
+                                        )),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Icon(
+                                  Icons.arrow_forward_ios_rounded,
+                                  size: 14,
+                                  color: t.primary,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
                       ],
                     );
                   },

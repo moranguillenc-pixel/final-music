@@ -54,24 +54,37 @@ class OpenThemeHero extends StatelessWidget {
         fit: StackFit.expand,
         children: [
           if (heroAsset != null)
-            Image.asset(
-              heroAsset,
-              fit: BoxFit.cover,
-              alignment: _heroAlignmentFor(t.id),
-              cacheWidth: 960,
+            ShaderMask(
+              shaderCallback: (bounds) => const LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                stops: [0.0, 0.50, 0.78, 1.0],
+                colors: [
+                  Colors.black,
+                  Colors.black,
+                  Color(0x55000000),
+                  Colors.transparent,
+                ],
+              ).createShader(bounds),
+              blendMode: BlendMode.dstIn,
+              child: Image.asset(
+                heroAsset,
+                fit: BoxFit.cover,
+                alignment: _heroAlignmentFor(t.id),
+                cacheWidth: 960,
+              ),
             ),
-          // Smooth vignette dissolving top edge slightly and bottom into backdrop
           DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
-                stops: const [0.0, 0.34, 0.68, 1.0],
+                stops: const [0.0, 0.36, 0.72, 1.0],
                 colors: [
-                  t.bg.withValues(alpha: 0.24),
+                  t.bg.withValues(alpha: 0.22),
                   Colors.transparent,
-                  t.bg.withValues(alpha: 0.72),
-                  t.bg.withValues(alpha: 0.92),
+                  t.bg.withValues(alpha: 0.58),
+                  Colors.transparent,
                 ],
               ),
             ),

@@ -15,7 +15,6 @@ import 'widgets/playlist_panel.dart';
 import 'widgets/queue_panel.dart';
 import 'widgets/settings_screen.dart';
 import 'widgets/theme_decorations.dart';
-import 'widgets/wrapped_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   final AudioController audio;
@@ -66,67 +65,47 @@ class _HomeScreenState extends State<HomeScreen> {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           decoration: BoxDecoration(
-            color: t.surfaceLow.withValues(alpha: 0.88),
-            border: Border(bottom: BorderSide(color: t.border.withValues(alpha: 0.65))),
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                t.bg.withValues(alpha: 0.90),
+                t.bg.withValues(alpha: 0.55),
+              ],
+            ),
           ),
           child: SafeArea(
             bottom: false,
-            child: Row(
+            child: Stack(
+              alignment: Alignment.center,
               children: [
-                AnimatedBuilder(
-                  animation: widget.audio,
-                  builder: (_, _) => MicroEqualizer(
-                    isPlaying: widget.audio.isPlaying,
-                    color: t.primary,
-                    width: 20,
-                    height: 15,
-                    barCount: 4,
-                  ),
-                ),
-                const SizedBox(width: 9),
-                Expanded(
-                  flex: 5,
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        'THE FINAL MUSIC',
-                        maxLines: 1,
-                        style: t.monoFont(TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: t.textPrimary,
-                          letterSpacing: 1.1,
-                        )),
-                      ),
-                    ),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    'THE FINAL MUSIC',
+                    maxLines: 1,
+                    style: t.headingFont(TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                      color: t.textPrimary,
+                      letterSpacing: 3.0,
+                    )),
                   ),
                 ),
                 if (isDesktop)
-                  IconButton(
-                    tooltip: _showDesktopQueue ? 'Ocultar cola' : 'Mostrar cola',
-                    onPressed: () => setState(() => _showDesktopQueue = !_showDesktopQueue),
-                    icon: Icon(
-                      Icons.queue_music_rounded,
-                      color: _showDesktopQueue ? t.primary : t.textMuted,
-                      size: 20,
+                  Positioned(
+                    right: 0,
+                    child: IconButton(
+                      tooltip: _showDesktopQueue ? 'Ocultar cola' : 'Mostrar cola',
+                      onPressed: () =>
+                          setState(() => _showDesktopQueue = !_showDesktopQueue),
+                      icon: Icon(
+                        Icons.queue_music_rounded,
+                        color: _showDesktopQueue ? t.primary : t.textMuted,
+                        size: 20,
+                      ),
                     ),
                   ),
-                IconButton(
-                  tooltip: 'Tu Wrapped (Estadísticas)',
-                  constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
-                  padding: EdgeInsets.zero,
-                  onPressed: () => openWrappedScreen(context, widget.audio.db),
-                  icon: Icon(Icons.auto_awesome_rounded, color: t.secondary, size: 19),
-                ),
-                const SizedBox(width: 4),
-                Flexible(
-                  flex: 4,
-                  fit: FlexFit.loose,
-                  child: _buildThemeSelector(t),
-                ),
               ],
             ),
           ),
@@ -221,82 +200,6 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
         ),
       ),
-    );
-  }
-
-  Widget _buildThemeSelector(AppThemeTokens t) {
-    return PopupMenuButton<AppThemeId>(
-      tooltip: 'Cambiar tema visual',
-      color: t.surface,
-      onSelected: widget.themeCtrl.setTheme,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-        decoration: t.shape != ThemeShape.rounded
-            ? ShapeDecoration(
-                color: t.surface,
-                shape: themedShapeBorder(
-                  t,
-                  cut: 7,
-                  side: BorderSide(color: t.border),
-                ),
-              )
-            : BoxDecoration(
-                color: t.surface,
-                borderRadius: BorderRadius.circular(t.cardRadius),
-                border: Border.all(color: t.border),
-              ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 8,
-              height: 8,
-              decoration: BoxDecoration(color: t.primary, shape: BoxShape.circle),
-            ),
-            const SizedBox(width: 6),
-            Flexible(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  t.name,
-                  maxLines: 1,
-                  style: t.bodyFont(TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
-                    color: t.textPrimary,
-                  )),
-                ),
-              ),
-            ),
-            const SizedBox(width: 4),
-            Icon(Icons.expand_more_rounded, size: 16, color: t.textMuted),
-          ],
-        ),
-      ),
-      itemBuilder: (_) => AppThemeId.values.map((id) {
-        final theme = appThemes[id]!;
-        return PopupMenuItem(
-          value: id,
-          child: Row(
-            children: [
-              Container(
-                width: 12,
-                height: 12,
-                decoration: BoxDecoration(color: theme.primary, shape: BoxShape.circle),
-              ),
-              const SizedBox(width: 10),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(theme.name, style: TextStyle(color: t.textPrimary, fontWeight: FontWeight.w600)),
-                  Text(theme.subtitle, style: TextStyle(color: t.textMuted, fontSize: 11)),
-                ],
-              ),
-            ],
-          ),
-        );
-      }).toList(),
     );
   }
 

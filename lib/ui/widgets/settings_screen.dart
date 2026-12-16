@@ -6,6 +6,7 @@ import '../../services/audio_controller.dart';
 import '../../services/settings_controller.dart';
 import '../../theme/app_themes.dart';
 import 'eq_sheet.dart';
+import 'wrapped_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
   final AudioController audio;
@@ -367,90 +368,158 @@ class SettingsScreen extends StatelessWidget {
             ),
             const SizedBox(height: 22),
 
-            // Section: Apariencia y Temas
-            _sectionHeader(t, 'APARIENCIA Y TEMAS'),
+            // Section: Apariencia y Temas (carrusel horizontal de portadas reales)
+            _sectionHeader(t, 'TEMAS (${AppThemeId.values.length})'),
             const SizedBox(height: 10),
-            GridView.count(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              crossAxisCount: MediaQuery.sizeOf(context).width >= 600 ? 4 : 2,
-              mainAxisSpacing: 10,
-              crossAxisSpacing: 10,
-              childAspectRatio: 1.7,
-              children: AppThemeId.values.map((id) {
-                final theme = appThemes[id]!;
-                final selected = themeCtrl.current == id;
-                return InkWell(
-                  onTap: () => themeCtrl.setTheme(id),
-                  borderRadius: BorderRadius.circular(t.cardRadius),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 220),
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: theme.surface,
-                      borderRadius: BorderRadius.circular(t.cardRadius),
-                      border: Border.all(
-                        color: selected ? theme.primary : theme.border,
-                        width: selected ? 2 : 1,
+            SizedBox(
+              height: 134,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: AppThemeId.values.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 10),
+                itemBuilder: (_, idx) {
+                  final id = AppThemeId.values[idx];
+                  final theme = appThemes[id]!;
+                  final selected = themeCtrl.current == id;
+                  final previewAsset = theme.galleryAssets.isNotEmpty
+                      ? theme.galleryAssets.first
+                      : theme.bannerAsset;
+                  return InkWell(
+                    onTap: () => themeCtrl.setTheme(id),
+                    borderRadius: BorderRadius.circular(14),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
+                      width: 96,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: selected
+                              ? theme.primary
+                              : t.border.withValues(alpha: 0.7),
+                          width: selected ? 2.4 : 1.0,
+                        ),
+                        boxShadow: selected
+                            ? [
+                                BoxShadow(
+                                  color: theme.primary.withValues(alpha: 0.35),
+                                  blurRadius: 12,
+                                ),
+                              ]
+                            : null,
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          if (previewAsset != null)
+                            Image.asset(
+                              previewAsset,
+                              fit: BoxFit.cover,
+                              alignment: const Alignment(0, -0.58),
+                              cacheWidth: 220,
+                            )
+                          else
+                            ColoredBox(color: theme.surface),
+                          DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                stops: const [0.42, 1.0],
+                                colors: [
+                                  Colors.transparent,
+                                  Colors.black.withValues(alpha: 0.88),
+                                ],
+                              ),
+                            ),
+                          ),
+                          if (selected)
+                            Positioned(
+                              top: 6,
+                              right: 6,
+                              child: Container(
+                                width: 18,
+                                height: 18,
+                                decoration: BoxDecoration(
+                                  color: theme.primary,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(
+                                  Icons.check_rounded,
+                                  size: 12,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          Positioned(
+                            left: 7,
+                            right: 6,
+                            bottom: 7,
+                            child: Text(
+                              theme.name,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.bodyFont(const TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                height: 1.08,
+                                color: Colors.white,
+                              )),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Row(
-                          children: [
-                            Container(
-                              width: 14,
-                              height: 14,
-                              decoration: BoxDecoration(
-                                color: theme.primary,
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            Container(
-                              width: 10,
-                              height: 10,
-                              decoration: BoxDecoration(
-                                color: theme.secondary,
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                            const Spacer(),
-                            if (selected)
-                              Icon(Icons.check_circle_rounded, size: 16, color: theme.primary),
-                          ],
-                        ),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              theme.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.headingFont(TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                                color: theme.textPrimary,
-                              )),
-                            ),
-                            Text(
-                              theme.subtitle,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.bodyFont(TextStyle(
-                                fontSize: 10.5,
-                                color: theme.textMuted,
-                              )),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
+                  );
+                },
+              ),
+            ),
+            const SizedBox(height: 18),
+            InkWell(
+              borderRadius: BorderRadius.circular(16),
+              onTap: () => openWrappedScreen(context, audio.db),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    colors: [
+                      t.primary.withValues(alpha: 0.22),
+                      t.surface.withValues(alpha: 0.88),
+                    ],
                   ),
-                );
-              }).toList(),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: t.primary.withValues(alpha: 0.42)),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.auto_awesome_rounded, color: t.primary, size: 20),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Tu Wrapped',
+                            style: t.bodyFont(TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: t.textPrimary,
+                            )),
+                          ),
+                          Text(
+                            'Horas, artistas y canciones top',
+                            style: t.bodyFont(TextStyle(
+                              fontSize: 11,
+                              color: t.textMuted,
+                            )),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(Icons.arrow_forward_ios_rounded, size: 14, color: t.primary),
+                  ],
+                ),
+              ),
             ),
 
             const SizedBox(height: 22),
