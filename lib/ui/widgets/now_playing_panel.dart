@@ -496,25 +496,16 @@ class _NowPlayingPanelState extends State<NowPlayingPanel> {
                     switchOutCurve: Curves.easeInCubic,
                     child: _showLyrics
                         ? LyricsView(key: const ValueKey('lyrics'), audio: audio)
-                        : audio.settings.playerFrameMode == PlayerFrameMode.thematic
-                            ? ThemePlayerStage(
-                                key: ValueKey('stage_${t.id.name}_${track?.videoId}'),
-                                tokens: t,
-                                audio: audio,
-                                track: track,
-                                pillText: pillText,
-                                enableHero: widget.enableHero,
-                              )
-                            : CleanPlayerStage(
-                                key: ValueKey(
-                                  'clean_${audio.settings.playerFrameMode.name}_${track?.videoId}',
-                                ),
-                                tokens: t,
-                                audio: audio,
-                                track: track,
-                                frameMode: audio.settings.playerFrameMode,
-                                enableHero: widget.enableHero,
-                              ),
+                        : CleanPlayerStage(
+                            key: ValueKey(
+                              'clean_${audio.settings.playerFrameMode.name}_${track?.videoId}',
+                            ),
+                            tokens: t,
+                            audio: audio,
+                            track: track,
+                            frameMode: audio.settings.playerFrameMode,
+                            enableHero: widget.enableHero,
+                          ),
                   ),
                 ),
                 const SizedBox(height: 10),

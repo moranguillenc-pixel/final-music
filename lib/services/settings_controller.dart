@@ -24,14 +24,12 @@ enum BackdropMode {
 enum PlayerFrameMode {
   portrait4x5,
   square,
-  vinyl,
-  thematic;
+  vinyl;
 
   String get label => switch (this) {
         PlayerFrameMode.portrait4x5 => '4:5 Retrato',
         PlayerFrameMode.square => 'Cuadrada',
         PlayerFrameMode.vinyl => 'Vinilo',
-        PlayerFrameMode.thematic => 'Temático',
       };
 }
 

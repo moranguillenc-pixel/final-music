@@ -2,174 +2,11 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import '../../models/track_item.dart';
-import '../../services/audio_controller.dart';
 import '../../theme/app_themes.dart';
 import 'animated_eq_bars.dart';
-import 'batman_hud_widgets.dart';
-import 'nightwing_kinetic_widgets.dart';
-import 'r6_tactical_widgets.dart';
 import 'tactile_interactive.dart';
-import 'wave1_comic_themes.dart';
-import 'wave1_noir_energy_themes.dart';
-import 'wave1_royal_velvet_themes.dart';
-import 'wave2_mentalist_cafe_themes.dart';
-import 'wave2_radio_gambler_themes.dart';
-import 'wave2_romance_espionage_themes.dart';
-import 'wave3_gyaru_stage_themes.dart';
-import 'wave3_subway_sakura_themes.dart';
-import 'wave3_winter_infirmary_themes.dart';
 
-/// Routes each of the 21 character themes to its bespoke NowPlaying stage widget.
-class ThemePlayerStage extends StatelessWidget {
-  final AppThemeTokens tokens;
-  final AudioController audio;
-  final TrackItem? track;
-  final String pillText;
-  final bool enableHero;
-
-  const ThemePlayerStage({
-    super.key,
-    required this.tokens,
-    required this.audio,
-    required this.track,
-    required this.pillText,
-    this.enableHero = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return switch (tokens.id) {
-      AppThemeId.batman => BatmanPlayerStage(
-          tokens: tokens,
-          audio: audio,
-          track: track,
-          enableHero: enableHero,
-        ),
-      AppThemeId.rainbowSix => R6TacticalPlayerStage(
-          tokens: tokens,
-          audio: audio,
-          track: track,
-          enableHero: enableHero,
-        ),
-      AppThemeId.nightwing => NightwingKineticPlayerStage(
-          tokens: tokens,
-          audio: audio,
-          track: track,
-          enableHero: enableHero,
-        ),
-      AppThemeId.spiderman => SpiderManPlayerStage(
-          tokens: tokens,
-          audio: audio,
-          track: track,
-          enableHero: enableHero,
-        ),
-      AppThemeId.blackCat => BlackCatPlayerStage(
-          tokens: tokens,
-          audio: audio,
-          track: track,
-          enableHero: enableHero,
-        ),
-      AppThemeId.goku => GokuPlayerStage(
-          tokens: tokens,
-          audio: audio,
-          track: track,
-          enableHero: enableHero,
-        ),
-      AppThemeId.rogue => RoguePlayerStage(
-          tokens: tokens,
-          audio: audio,
-          track: track,
-          enableHero: enableHero,
-        ),
-      AppThemeId.catwoman => CatwomanPlayerStage(
-          tokens: tokens,
-          audio: audio,
-          track: track,
-          enableHero: enableHero,
-        ),
-      AppThemeId.wonderWoman => WonderWomanPlayerStage(
-          tokens: tokens,
-          audio: audio,
-          track: track,
-          enableHero: enableHero,
-        ),
-      AppThemeId.floresMarchitas => FloresMarchitasPlayerStage(
-          tokens: tokens,
-          audio: audio,
-          track: track,
-          enableHero: enableHero,
-        ),
-      AppThemeId.farCry5 => FarCryPlayerStage(
-          tokens: tokens,
-          audio: audio,
-          track: track,
-          enableHero: enableHero,
-        ),
-      AppThemeId.adaWong => AdaWongPlayerStage(
-          tokens: tokens,
-          audio: audio,
-          track: track,
-          enableHero: enableHero,
-        ),
-      AppThemeId.nick => NickPlayerStage(
-          tokens: tokens,
-          audio: audio,
-          track: track,
-          enableHero: enableHero,
-        ),
-      AppThemeId.patrickJane => PatrickJanePlayerStage(
-          tokens: tokens,
-          audio: audio,
-          track: track,
-          enableHero: enableHero,
-        ),
-      AppThemeId.akane => AkanePlayerStage(
-          tokens: tokens,
-          audio: audio,
-          track: track,
-          enableHero: enableHero,
-        ),
-      AppThemeId.marin => MarinPlayerStage(
-          tokens: tokens,
-          audio: audio,
-          track: track,
-          enableHero: enableHero,
-        ),
-      AppThemeId.zoey => ZoeyPlayerStage(
-          tokens: tokens,
-          audio: audio,
-          track: track,
-          enableHero: enableHero,
-        ),
-      AppThemeId.alya => AlyaPlayerStage(
-          tokens: tokens,
-          audio: audio,
-          track: track,
-          enableHero: enableHero,
-        ),
-      AppThemeId.haimiya => HaimiyaPlayerStage(
-          tokens: tokens,
-          audio: audio,
-          track: track,
-          enableHero: enableHero,
-        ),
-      AppThemeId.shinHaein => ShinHaeinPlayerStage(
-          tokens: tokens,
-          audio: audio,
-          track: track,
-          enableHero: enableHero,
-        ),
-      AppThemeId.waguri => WaguriPlayerStage(
-          tokens: tokens,
-          audio: audio,
-          track: track,
-          enableHero: enableHero,
-        ),
-    };
-  }
-}
-
+/// Shared themed Play/Pause button used by [NowPlayingPanel].
 class ThemedPlayButton extends StatelessWidget {
   final AppThemeTokens tokens;
   final bool isPlaying;
@@ -203,9 +40,8 @@ class ThemedPlayButton extends StatelessWidget {
           case AppThemeId.batman:
           case AppThemeId.rainbowSix:
           case AppThemeId.nick:
-            // Octagonal tactical button
             return ClipPath(
-              clipper: _DiamondBevelClipper(cut: 0.24),
+              clipper: const _DiamondBevelClipper(cut: 0.24),
               child: Container(
                 width: 68,
                 height: 68,
@@ -217,7 +53,6 @@ class ThemedPlayButton extends StatelessWidget {
           case AppThemeId.spiderman:
           case AppThemeId.rogue:
           case AppThemeId.marin:
-            // Comic rectangular button with hard offset shadow
             return Container(
               width: 78,
               height: 58,
@@ -238,7 +73,6 @@ class ThemedPlayButton extends StatelessWidget {
             );
           case AppThemeId.blackCat:
           case AppThemeId.haimiya:
-            // Sharp 0px noir square
             return Container(
               width: 64,
               height: 64,
@@ -251,7 +85,6 @@ class ThemedPlayButton extends StatelessWidget {
             );
           case AppThemeId.floresMarchitas:
           case AppThemeId.alya:
-            // Soft outlined botanical circle
             return Container(
               width: 68,
               height: 68,
@@ -264,7 +97,6 @@ class ThemedPlayButton extends StatelessWidget {
               child: inner,
             );
           case AppThemeId.catwoman:
-            // Rotated 45° jewel diamond (inner counter-rotated)
             return Transform.rotate(
               angle: math.pi / 4,
               child: Container(
@@ -293,7 +125,6 @@ class ThemedPlayButton extends StatelessWidget {
           case AppThemeId.patrickJane:
           case AppThemeId.shinHaein:
           case AppThemeId.akane:
-            // Rounded tactical rectangle
             return Container(
               width: 76,
               height: 60,
@@ -314,7 +145,6 @@ class ThemedPlayButton extends StatelessWidget {
           case AppThemeId.wonderWoman:
           case AppThemeId.zoey:
           case AppThemeId.waguri:
-            // Radiant circle with outer accent ring
             return Container(
               width: 68,
               height: 68,
@@ -341,11 +171,6 @@ class ThemedPlayButton extends StatelessWidget {
     );
   }
 }
-
-// ---------------------------------------------------------------------------
-// Custom Clippers & Painters for the 12 thematic player stages
-// ---------------------------------------------------------------------------
-
 
 class _DiamondBevelClipper extends CustomClipper<Path> {
   final double cut;
