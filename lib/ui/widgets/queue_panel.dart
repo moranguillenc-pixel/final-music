@@ -3,13 +3,23 @@ import 'package:flutter/material.dart';
 
 import '../../services/audio_controller.dart';
 import '../../theme/app_themes.dart';
+import 'curved_queue_view.dart';
 import 'theme_decorations.dart';
 import 'track_options_sheet.dart';
 
-class QueuePanel extends StatelessWidget {
+class QueuePanel extends StatefulWidget {
   final AudioController audio;
 
   const QueuePanel({super.key, required this.audio});
+
+  @override
+  State<QueuePanel> createState() => _QueuePanelState();
+}
+
+class _QueuePanelState extends State<QueuePanel> {
+  bool _curvedMode = true;
+
+  AudioController get audio => widget.audio;
 
   String _indexLabel(AppThemeId id, int i) => switch (id) {
         AppThemeId.rainbowSix => 'OP-${(i + 1).toString().padLeft(2, '0')}',
@@ -34,7 +44,7 @@ class QueuePanel extends StatelessWidget {
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 280),
-      color: t.surfaceLow,
+      color: _curvedMode ? Colors.transparent : t.surfaceLow,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -110,6 +120,34 @@ class QueuePanel extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
+                InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () => setState(() => _curvedMode = !_curvedMode),
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: _curvedMode
+                          ? t.primary.withValues(alpha: 0.2)
+                          : t.surfaceHigh,
+                      borderRadius: BorderRadius.circular(t.cardRadius),
+                      border: Border.all(
+                        color: _curvedMode
+                            ? t.primary
+                            : t.border.withValues(alpha: 0.7),
+                      ),
+                    ),
+                    child: Text(
+                      _curvedMode ? '✦ Curva' : '≡ Lista',
+                      style: t.monoFont(TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        color: _curvedMode ? t.primary : t.textPrimary,
+                      )),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
                 if (audio.isPlayingYoQueue) ...[
                   InkWell(
                     borderRadius: BorderRadius.circular(10),
@@ -225,14 +263,22 @@ class QueuePanel extends StatelessWidget {
               ),
             ),
           Expanded(
-            child: upNext.isEmpty
-                ? Center(
-                    child: Text(
-                      'Cola vacía — elige una canción',
-                      style: t.bodyFont(TextStyle(color: t.textMuted, fontSize: 13)),
-                    ),
+            child: _curvedMode
+                ? CurvedQueueView(
+                    audio: audio,
+                    tokens: t,
+                    upNext: upNext,
                   )
-                : ReorderableListView.builder(
+                : upNext.isEmpty
+                    ? Center(
+                        child: Text(
+                          'Cola vacía — elige una canción',
+                          style: t.bodyFont(
+                            TextStyle(color: t.textMuted, fontSize: 13),
+                          ),
+                        ),
+                      )
+                    : ReorderableListView.builder(
                     padding: isEditorial
                         ? const EdgeInsets.fromLTRB(16, 4, 16, 16)
                         : const EdgeInsets.fromLTRB(14, 4, 14, 14),

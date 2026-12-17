@@ -18,7 +18,8 @@ class LyricsView extends StatefulWidget {
 class _LyricsViewState extends State<LyricsView> {
   final ScrollController _scrollCtrl = ScrollController();
   final ValueNotifier<int> _activeIdxNotifier = ValueNotifier<int>(-1);
-  final ValueNotifier<double> _verseProgressNotifier = ValueNotifier<double>(0.0);
+  int _verseDurationMs = 3400;
+  double _verseInitialProgress = 0.0;
   List<GlobalKey> _lineKeys = const [];
   int _lastActive = -1;
   String? _lastTrackId;
@@ -49,7 +50,6 @@ class _LyricsViewState extends State<LyricsView> {
   void dispose() {
     widget.audio.positionNotifier.removeListener(_onPositionTick);
     _activeIdxNotifier.dispose();
-    _verseProgressNotifier.dispose();
     _scrollCtrl.dispose();
     super.dispose();
   }
@@ -66,24 +66,19 @@ class _LyricsViewState extends State<LyricsView> {
         const Duration(seconds: 4);
 
     if (syncedIdx >= 0) {
-      if (_activeIdxNotifier.value != syncedIdx) {
-        _activeIdxNotifier.value = syncedIdx;
-      }
-
-      // Compute progressive 0.0 -> 1.0 sweep within the active verse
-      if (_constellationMode && syncedIdx < lines.length) {
+      if (syncedIdx < lines.length) {
         final startMs = lines[syncedIdx].timestamp.inMilliseconds;
         final rawEndMs = (syncedIdx + 1 < lines.length)
             ? lines[syncedIdx + 1].timestamp.inMilliseconds
-            : startMs + 4200;
-        final spanMs = (rawEndMs - startMs).clamp(1200, 6800);
-        final nextProgress =
-            ((effectivePos.inMilliseconds - startMs) / spanMs).clamp(0.0, 1.0);
-        if ((nextProgress - _verseProgressNotifier.value).abs() > 0.015 ||
-            nextProgress == 0.0 ||
-            nextProgress == 1.0) {
-          _verseProgressNotifier.value = nextProgress;
-        }
+            : startMs + 3800;
+        _verseDurationMs = (rawEndMs - startMs).clamp(1100, 6200);
+        _verseInitialProgress =
+            ((effectivePos.inMilliseconds - startMs) / _verseDurationMs)
+                .clamp(0.0, 1.0);
+      }
+
+      if (_activeIdxNotifier.value != syncedIdx) {
+        _activeIdxNotifier.value = syncedIdx;
       }
 
       if (!_constellationMode && !recentlyScrolled && syncedIdx != _lastActive) {
@@ -98,15 +93,13 @@ class _LyricsViewState extends State<LyricsView> {
         final songProgress =
             (pos.inMilliseconds / totalDuration.inMilliseconds).clamp(0.0, 1.0);
         if (_constellationMode) {
-          // Proportional verse + star-by-star progression for unsynced lyrics
           final scaled = songProgress * lines.length;
           final estIdx = scaled.floor().clamp(0, lines.length - 1);
-          final estIntra = (scaled - estIdx).clamp(0.0, 1.0);
+          _verseDurationMs =
+              (totalDuration.inMilliseconds ~/ lines.length).clamp(1400, 5200);
+          _verseInitialProgress = (scaled - estIdx).clamp(0.0, 1.0);
           if (_activeIdxNotifier.value != estIdx) {
             _activeIdxNotifier.value = estIdx;
-          }
-          if ((estIntra - _verseProgressNotifier.value).abs() > 0.015) {
-            _verseProgressNotifier.value = estIntra;
           }
         } else {
           if (_activeIdxNotifier.value != -1) {
@@ -451,8 +444,10 @@ class _LyricsViewState extends State<LyricsView> {
                               lines: audio.lyrics,
                               activeIdx: activeIdx,
                               isSynced: isSynced,
+                              isPlaying: audio.isPlaying,
                               showTranslation: audio.showSpanishTranslation,
-                              verseProgressNotifier: _verseProgressNotifier,
+                              verseDurationMs: _verseDurationMs,
+                              initialProgress: _verseInitialProgress,
                               onJumpToLine: isSynced
                                   ? (idx) => _jumpToSyncedLine(audio, idx)
                                   : null,
