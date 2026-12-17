@@ -80,14 +80,13 @@ class _QueuePanelState extends State<QueuePanel> {
                           ]
                         : null,
                   ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
                         isFarCry ? '${t.queueTitle} • SIDE A' : t.queueTitle,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -98,117 +97,128 @@ class _QueuePanelState extends State<QueuePanel> {
                           letterSpacing: isR6 || isComic ? 0.9 : 0,
                         )),
                       ),
-                      if (upNext.isNotEmpty)
-                        Builder(builder: (_) {
-                          final totalSec = upNext.fold<int>(
-                            0,
-                            (sum, tr) => sum + tr.durationSeconds,
-                          );
-                          final mins = (totalSec / 60).round();
-                          final sub = mins > 0
-                              ? '${upNext.length} pistas • ~$mins min restantes'
-                              : '${upNext.length} pistas en cola';
-                          return Text(
-                            sub,
-                            style: t.monoFont(TextStyle(
-                              fontSize: 9.5,
-                              color: t.textMuted,
-                            )),
-                          );
-                        }),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                InkWell(
-                  borderRadius: BorderRadius.circular(10),
-                  onTap: () => setState(() => _curvedMode = !_curvedMode),
-                  child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: _curvedMode
-                          ? t.primary.withValues(alpha: 0.2)
-                          : t.surfaceHigh,
-                      borderRadius: BorderRadius.circular(t.cardRadius),
-                      border: Border.all(
-                        color: _curvedMode
-                            ? t.primary
-                            : t.border.withValues(alpha: 0.7),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: t.surfaceHigh,
+                        borderRadius: BorderRadius.circular(t.cardRadius),
+                        border:
+                            Border.all(color: t.border.withValues(alpha: 0.7)),
+                      ),
+                      child: Text(
+                        '${upNext.length} en cola',
+                        style: t.monoFont(TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          color: t.secondary,
+                        )),
                       ),
                     ),
-                    child: Text(
-                      _curvedMode ? '✦ Curva' : '≡ Lista',
+                  ],
+                ),
+                if (upNext.isNotEmpty) ...[
+                  const SizedBox(height: 3),
+                  Builder(builder: (_) {
+                    final totalSec = upNext.fold<int>(
+                      0,
+                      (sum, tr) => sum + tr.durationSeconds,
+                    );
+                    final mins = (totalSec / 60).round();
+                    final sub = mins > 0
+                        ? '${upNext.length} pistas • ~$mins min restantes'
+                        : '${upNext.length} pistas en cola';
+                    return Text(
+                      sub,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: t.monoFont(TextStyle(
                         fontSize: 10,
-                        fontWeight: FontWeight.w700,
-                        color: _curvedMode ? t.primary : t.textPrimary,
+                        color: t.textMuted,
                       )),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                if (audio.isPlayingYoQueue) ...[
-                  InkWell(
-                    borderRadius: BorderRadius.circular(10),
-                    onTap: () => _toggleQueueLock(context, t),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: audio.isCurrentQueueLocked
-                            ? t.primary.withValues(alpha: 0.2)
-                            : t.surfaceHigh,
-                        borderRadius: BorderRadius.circular(t.cardRadius),
-                        border: Border.all(
-                          color: audio.isCurrentQueueLocked
-                              ? t.primary
-                              : t.border.withValues(alpha: 0.7),
+                    );
+                  }),
+                ],
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: () => setState(() => _curvedMode = !_curvedMode),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: _curvedMode
+                              ? t.primary.withValues(alpha: 0.2)
+                              : t.surfaceHigh,
+                          borderRadius: BorderRadius.circular(t.cardRadius),
+                          border: Border.all(
+                            color: _curvedMode
+                                ? t.primary
+                                : t.border.withValues(alpha: 0.7),
+                          ),
+                        ),
+                        child: Text(
+                          _curvedMode ? '✦ Curva' : '≡ Lista',
+                          style: t.monoFont(TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            color: _curvedMode ? t.primary : t.textPrimary,
+                          )),
                         ),
                       ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            audio.isCurrentQueueLocked
-                                ? Icons.lock_rounded
-                                : Icons.lock_open_rounded,
-                            size: 13,
+                    ),
+                    if (audio.isPlayingYoQueue)
+                      InkWell(
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: () => _toggleQueueLock(context, t),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 5),
+                          decoration: BoxDecoration(
                             color: audio.isCurrentQueueLocked
-                                ? t.primary
-                                : t.textMuted,
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            audio.isCurrentQueueLocked ? 'Fija' : 'Libre',
-                            style: t.monoFont(TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
+                                ? t.primary.withValues(alpha: 0.2)
+                                : t.surfaceHigh,
+                            borderRadius: BorderRadius.circular(t.cardRadius),
+                            border: Border.all(
                               color: audio.isCurrentQueueLocked
                                   ? t.primary
-                                  : t.textMuted,
-                            )),
+                                  : t.border.withValues(alpha: 0.7),
+                            ),
                           ),
-                        ],
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                audio.isCurrentQueueLocked
+                                    ? Icons.lock_rounded
+                                    : Icons.lock_open_rounded,
+                                size: 13,
+                                color: audio.isCurrentQueueLocked
+                                    ? t.primary
+                                    : t.textMuted,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                audio.isCurrentQueueLocked ? 'Fija' : 'Libre',
+                                style: t.monoFont(TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: audio.isCurrentQueueLocked
+                                      ? t.primary
+                                      : t.textMuted,
+                                )),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                ],
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: t.surfaceHigh,
-                    borderRadius: BorderRadius.circular(t.cardRadius),
-                    border: Border.all(color: t.border.withValues(alpha: 0.7)),
-                  ),
-                  child: Text(
-                    '${upNext.length} en cola',
-                    style: t.monoFont(TextStyle(
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w700,
-                      color: t.secondary,
-                    )),
-                  ),
+                  ],
                 ),
               ],
             ),

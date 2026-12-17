@@ -787,30 +787,35 @@ class _HomeScreenState extends State<HomeScreen> {
         reverseTransitionDuration: const Duration(milliseconds: 300),
         pageBuilder: (_, anim, _) => FadeTransition(
           opacity: CurvedAnimation(parent: anim, curve: Curves.easeOutCubic),
-          child: Scaffold(
-            backgroundColor: t.bg,
-            appBar: AppBar(
-              backgroundColor: t.surfaceLow,
-              elevation: 0,
-              leading: IconButton(
-                icon: Icon(Icons.keyboard_arrow_down_rounded, color: t.textPrimary, size: 28),
-                onPressed: () => Navigator.of(context).pop(),
+          child: ImmersionBackdrop(
+            tokens: t,
+            settings: widget.settings,
+            audio: widget.audio,
+            child: Scaffold(
+              backgroundColor: Colors.transparent,
+              appBar: AppBar(
+                backgroundColor: Colors.transparent,
+                elevation: 0,
+                leading: IconButton(
+                  icon: Icon(Icons.keyboard_arrow_down_rounded, color: t.textPrimary, size: 28),
+                  onPressed: () => Navigator.of(context).pop(),
+                ),
+                title: Text(
+                  'REPRODUCTOR',
+                  style: t.monoFont(TextStyle(
+                    fontSize: 11.5,
+                    letterSpacing: 1.4,
+                    color: t.textMuted,
+                  )),
+                ),
+                centerTitle: true,
               ),
-              title: Text(
-                'REPRODUCTOR',
-                style: t.monoFont(TextStyle(
-                  fontSize: 11.5,
-                  letterSpacing: 1.4,
-                  color: t.textMuted,
-                )),
-              ),
-              centerTitle: true,
-            ),
-            body: AnimatedBuilder(
-              animation: widget.audio,
-              builder: (_, _) => NowPlayingPanel(
-                audio: widget.audio,
-                enableHero: true,
+              body: AnimatedBuilder(
+                animation: widget.audio,
+                builder: (_, _) => NowPlayingPanel(
+                  audio: widget.audio,
+                  enableHero: true,
+                ),
               ),
             ),
           ),
