@@ -471,46 +471,40 @@ class _NowPlayingPanelState extends State<NowPlayingPanel> {
     String pillText,
     PlayerStyle style,
   ) {
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        _buildAmbientBackdrop(t),
-        SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(22, 8, 22, 16),
-            child: Column(
-              children: [
-                _buildTopBar(t, audio, pillText, style),
-                const SizedBox(height: 10),
-                Expanded(
-                  child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 280),
-                    switchInCurve: Curves.easeOutCubic,
-                    switchOutCurve: Curves.easeInCubic,
-                    child: _showLyrics
-                        ? LyricsView(key: const ValueKey('lyrics'), audio: audio)
-                        : CleanPlayerStage(
-                            key: ValueKey(
-                              'clean_${audio.settings.playerFrameMode.name}_${track?.videoId}',
-                            ),
-                            tokens: t,
-                            audio: audio,
-                            track: track,
-                            frameMode: audio.settings.playerFrameMode,
-                            enableHero: widget.enableHero,
-                          ),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                _buildSeekSection(t, audio, track),
-                const SizedBox(height: 12),
-                _buildPlaybackControls(t, audio, track),
-              ],
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(22, 8, 22, 16),
+        child: Column(
+          children: [
+            _buildTopBar(t, audio, pillText, style),
+            const SizedBox(height: 10),
+            Expanded(
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 280),
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                child: _showLyrics
+                    ? LyricsView(key: const ValueKey('lyrics'), audio: audio)
+                    : CleanPlayerStage(
+                        key: ValueKey(
+                          'clean_${audio.settings.playerFrameMode.name}_${track?.videoId}',
+                        ),
+                        tokens: t,
+                        audio: audio,
+                        track: track,
+                        frameMode: audio.settings.playerFrameMode,
+                        enableHero: widget.enableHero,
+                      ),
+              ),
             ),
-          ),
+            const SizedBox(height: 10),
+            _buildSeekSection(t, audio, track),
+            const SizedBox(height: 12),
+            _buildPlaybackControls(t, audio, track),
+          ],
         ),
-      ],
+      ),
     );
   }
 

@@ -797,6 +797,8 @@ class _HomeScreenState extends State<HomeScreen> {
               backgroundColor: Colors.transparent,
               appBar: AppBar(
                 backgroundColor: Colors.transparent,
+                surfaceTintColor: Colors.transparent,
+                scrolledUnderElevation: 0,
                 elevation: 0,
                 leading: IconButton(
                   icon: Icon(Icons.keyboard_arrow_down_rounded, color: t.textPrimary, size: 28),
