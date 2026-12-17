@@ -116,6 +116,7 @@ class _HomeScreenState extends State<HomeScreen> {
         tokens: t,
         settings: widget.settings,
         audio: widget.audio,
+        preferTrackCover: isDesktop ? _desktopPage == 2 : _mobileTab == 2,
         child: Column(
           children: [
             AnimatedBuilder(
@@ -791,6 +792,7 @@ class _HomeScreenState extends State<HomeScreen> {
             tokens: t,
             settings: widget.settings,
             audio: widget.audio,
+            preferTrackCover: true,
             child: Scaffold(
               backgroundColor: Colors.transparent,
               appBar: AppBar(

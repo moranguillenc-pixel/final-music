@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../../services/audio_controller.dart';
 import '../../services/settings_controller.dart';
 import '../../theme/app_themes.dart';
+import '../../theme/theme_covers.dart';
 
 /// Global immersion backdrop wrapping the entire app scaffold.
 /// Supports Character banners, the user's custom Pinterest gallery, or the
@@ -15,6 +16,7 @@ class ImmersionBackdrop extends StatelessWidget {
   final AppThemeTokens tokens;
   final SettingsController settings;
   final AudioController audio;
+  final bool preferTrackCover;
   final Widget child;
 
   const ImmersionBackdrop({
@@ -22,6 +24,7 @@ class ImmersionBackdrop extends StatelessWidget {
     required this.tokens,
     required this.settings,
     required this.audio,
+    this.preferTrackCover = false,
     required this.child,
   });
 
@@ -55,7 +58,41 @@ class ImmersionBackdrop extends StatelessWidget {
             : ColoredBox(color: tokens.bg);
 
         Widget imageLayer;
-        if (mode == BackdropMode.gallery &&
+        if (preferTrackCover) {
+          final themeCover = settings.useCustomGalleryForArt
+              ? themeCoverForTrack(tokens.id, track?.videoId)
+              : null;
+          if (settings.useCustomGalleryForArt &&
+              customPath != null &&
+              File(customPath).existsSync()) {
+            imageLayer = Image.file(
+              File(customPath),
+              fit: BoxFit.cover,
+              alignment: const Alignment(0, -0.25),
+              cacheWidth: decodeWidth,
+              errorBuilder: (_, _, _) => fallbackLayer(),
+            );
+          } else if (themeCover != null) {
+            imageLayer = Image.asset(
+              themeCover,
+              fit: BoxFit.cover,
+              alignment: const Alignment(0, -0.25),
+              cacheWidth: decodeWidth,
+              errorBuilder: (_, _, _) => fallbackLayer(),
+            );
+          } else if (coverUrl != null && coverUrl.isNotEmpty) {
+            imageLayer = CachedNetworkImage(
+              imageUrl: coverUrl,
+              fit: BoxFit.cover,
+              alignment: const Alignment(0, -0.25),
+              memCacheWidth: decodeWidth,
+              placeholder: (_, _) => fallbackLayer(),
+              errorWidget: (_, _, _) => fallbackLayer(),
+            );
+          } else {
+            imageLayer = fallbackLayer();
+          }
+        } else if (mode == BackdropMode.gallery &&
             customPath != null &&
             File(customPath).existsSync()) {
           imageLayer = Image.file(
