@@ -67,9 +67,9 @@ void main() {
     expect(m3.artistHints, isEmpty);
   });
 
-  test('LyricsService /search rejects duration diff > 25s and artist mismatches, prefers <= 8s', () {
+  test('LyricsService /search rejects duration diff > 6s and artist mismatches', () {
     final meta = LyricsService.sanitizeMetadata('Starships', 'Nicki Minaj');
-    // Wrong artist even with exact duration -> rejected; diff > 25s -> rejected
+    // Wrong artist even with exact duration -> rejected; diff > 6s -> rejected (prevents drift)
     final rejected = LyricsService.pickBestLrclibMatchForTest(
       meta: meta,
       durationSec: 210,
@@ -83,27 +83,12 @@ void main() {
         {
           'trackName': 'Starships',
           'artistName': 'Nicki Minaj',
-          'duration': 245,
-          'syncedLyrics': '[00:01.00] too long',
+          'duration': 222,
+          'syncedLyrics': '[00:01.00] intro drift',
         },
       ],
     );
     expect(rejected, isNull);
-
-    // Matching artist + title within 15s (e.g. YouTube video intro) -> accepted
-    final introMatch = LyricsService.pickBestLrclibMatchForTest(
-      meta: meta,
-      durationSec: 210,
-      results: [
-        {
-          'trackName': 'Starships',
-          'artistName': 'Nicki Minaj',
-          'duration': 225,
-          'syncedLyrics': '[00:05.00] Let us go to the beach',
-        },
-      ],
-    );
-    expect(introMatch, '[00:05.00] Let us go to the beach');
 
     // Generic artist without hints in title -> returns null (never guesses)
     final noHintsMeta = LyricsService.sanitizeMetadata('Starships', 'YouTube Music');

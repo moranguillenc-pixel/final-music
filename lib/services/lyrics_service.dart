@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:http/http.dart' as http;
 
 import '../models/track_item.dart';
@@ -56,8 +57,21 @@ class LyricsService {
 
   final DatabaseService _db;
   final Set<String> _notFoundCache = {};
+  Map<String, String>? _seedLyrics;
 
   LyricsService(this._db);
+
+  Future<Map<String, String>> _loadSeedLyrics() async {
+    if (_seedLyrics != null) return _seedLyrics!;
+    try {
+      final rawJson = await rootBundle.loadString('assets/lyrics_seed.json');
+      final decoded = jsonDecode(rawJson) as Map<String, dynamic>;
+      _seedLyrics = decoded.map((k, v) => MapEntry(k, v.toString()));
+    } catch (_) {
+      _seedLyrics = {};
+    }
+    return _seedLyrics!;
+  }
 
   static bool _isGenericArtist(String raw) {
     final lower = raw
@@ -212,6 +226,14 @@ class LyricsService {
         }
         return parsed;
       }
+
+      // Step 1.5: Pre-generated offline seed (RTX 4050 / verified LRC)
+      final seedMap = await _loadSeedLyrics();
+      final seedRaw = seedMap[track.videoId];
+      if (seedRaw != null && seedRaw.trim().isNotEmpty) {
+        await _db.saveLyricsCache(track.videoId, seedRaw);
+        return _parseLrc(seedRaw);
+      }
     }
 
     // RAM-only miss cache for the current session
@@ -288,8 +310,8 @@ class LyricsService {
                 : 999;
             final synced = (m['syncedLyrics'] as String?)?.trim() ?? '';
             final plain = (m['plainLyrics'] as String?)?.trim() ?? '';
-            // Accept syncedLyrics within <= 15s immediately.
-            if (synced.isNotEmpty && durDiff <= 15) return synced;
+            // Accept syncedLyrics ONLY within <= 5s to prevent intro/outro drift.
+            if (synced.isNotEmpty && durDiff <= 5) return synced;
             // Hold plainLyrics as fallback so /api/search still gets a chance to find syncedLyrics!
             if (plain.isNotEmpty && plainGetFallback == null) {
               plainGetFallback = plain;
@@ -486,13 +508,12 @@ class LyricsService {
       final candTitle = _normCompare(m['trackName'] as String? ?? '');
       final candArtist = m['artistName'] as String? ?? '';
 
-      // Hard Gate 1: duration difference must be <= 25s when track duration is known
-      // (videos often have 10-20s of intro/outro compared to studio tracks).
+      // Hard Gate 1: strict <= 6s for synced lyrics so intro/outro never drifts.
       var durDiff = 0;
       if (durationSec > 0) {
         if (candDur <= 0) continue;
         durDiff = (candDur - durationSec).abs();
-        if (durDiff > 25) continue;
+        if (durDiff > 6) continue;
       }
 
       // Hard Gate 2: at least one extracted artist must match LRCLIB's artistName.
@@ -503,24 +524,14 @@ class LyricsService {
       final titleMatches = targetTitle.isNotEmpty &&
           (candTitle.contains(targetTitle) || targetTitle.contains(candTitle));
 
-      // Require title match when duration differs by more than 8s.
-      if (durationSec > 0 && durDiff > 8 && !titleMatches) {
-        continue;
-      }
-
-      // Prefer syncedLyrics whenever duration matches within <= 20s
-      // (<= 8s gets a large bonus; fine-tunable with SYNC ±0.5s in UI).
+      // Only accept syncedLyrics when duration matches tightly (<= 6s).
       final allowSynced = synced.isNotEmpty &&
-          (durationSec <= 0 || (candDur > 0 && durDiff <= 20));
+          (durationSec <= 0 || (candDur > 0 && durDiff <= 6));
       if (!allowSynced && plain.isEmpty) continue;
 
       var score = allowSynced ? 95 : 20;
       if (durationSec > 0) {
-        if (durDiff <= 8) {
-          score += (40 - durDiff * 3);
-        } else {
-          score += (16 - (durDiff - 8) * 2);
-        }
+        score += (30 - durDiff * 4);
       }
       if (titleMatches) {
         score += 30;
@@ -548,7 +559,7 @@ class LyricsService {
         ? (bestDur - durationSec).abs()
         : 0;
     final allowBestSynced = synced.isNotEmpty &&
-        (durationSec <= 0 || (bestDur > 0 && bestDiff <= 20));
+        (durationSec <= 0 || (bestDur > 0 && bestDiff <= 6));
     if (allowBestSynced) return synced;
     return plain.isNotEmpty ? plain : null;
   }
