@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../services/audio_controller.dart';
 import '../services/settings_controller.dart';
 import '../theme/app_themes.dart';
+import '../theme/theme_covers.dart';
 import 'widgets/animated_eq_bars.dart';
 import 'widgets/eq_sheet.dart';
 import 'widgets/home_tab.dart';
@@ -556,30 +557,45 @@ class _HomeScreenState extends State<HomeScreen> {
           child: IndexedStack(
             index: _mobileTab,
             children: [
-              HomeTab(
-                audio: widget.audio,
-                onOpenPlaylist: () => setState(() => _mobileTab = 1),
-                onOpenPlayer: () => setState(() => _mobileTab = 2),
-              ),
-              AnimatedBuilder(
-                animation: widget.audio,
-                builder: (_, _) => PlaylistPanel(
+              TickerMode(
+                enabled: _mobileTab == 0,
+                child: HomeTab(
                   audio: widget.audio,
-                  onTrackSelected: () => setState(() => _mobileTab = 2),
+                  onOpenPlaylist: () => setState(() => _mobileTab = 1),
+                  onOpenPlayer: () => setState(() => _mobileTab = 2),
                 ),
               ),
-              AnimatedBuilder(
-                animation: widget.audio,
-                builder: (_, _) => NowPlayingPanel(audio: widget.audio),
+              TickerMode(
+                enabled: _mobileTab == 1,
+                child: AnimatedBuilder(
+                  animation: widget.audio,
+                  builder: (_, _) => PlaylistPanel(
+                    audio: widget.audio,
+                    onTrackSelected: () => setState(() => _mobileTab = 2),
+                  ),
+                ),
               ),
-              AnimatedBuilder(
-                animation: widget.audio,
-                builder: (_, _) => QueuePanel(audio: widget.audio),
+              TickerMode(
+                enabled: _mobileTab == 2,
+                child: AnimatedBuilder(
+                  animation: widget.audio,
+                  builder: (_, _) => NowPlayingPanel(audio: widget.audio),
+                ),
               ),
-              SettingsScreen(
-                audio: widget.audio,
-                themeCtrl: widget.themeCtrl,
-                settings: widget.settings,
+              TickerMode(
+                enabled: _mobileTab == 3,
+                child: AnimatedBuilder(
+                  animation: widget.audio,
+                  builder: (_, _) => QueuePanel(audio: widget.audio),
+                ),
+              ),
+              TickerMode(
+                enabled: _mobileTab == 4,
+                child: SettingsScreen(
+                  audio: widget.audio,
+                  themeCtrl: widget.themeCtrl,
+                  settings: widget.settings,
+                ),
               ),
             ],
           ),
@@ -595,6 +611,14 @@ class _HomeScreenState extends State<HomeScreen> {
                 onVerticalDragEnd: (details) {
                   if ((details.primaryVelocity ?? 0) < -180) {
                     _openFullPlayer(context, t);
+                  }
+                },
+                onHorizontalDragEnd: (details) {
+                  final v = details.primaryVelocity ?? 0;
+                  if (v < -250) {
+                    widget.audio.next();
+                  } else if (v > 250) {
+                    widget.audio.previous();
                   }
                 },
                 child: Container(
@@ -653,6 +677,19 @@ class _HomeScreenState extends State<HomeScreen> {
                                         File(customPath).existsSync()) {
                                       return Image.file(
                                         File(customPath),
+                                        width: 42,
+                                        height: 42,
+                                        cacheWidth: 96,
+                                        fit: BoxFit.cover,
+                                        alignment: const Alignment(0, -0.35),
+                                      );
+                                    }
+                                    final themeCover = widget.settings.useCustomGalleryForArt
+                                        ? themeCoverForTrack(t.id, track.videoId)
+                                        : null;
+                                    if (themeCover != null) {
+                                      return Image.asset(
+                                        themeCover,
                                         width: 42,
                                         height: 42,
                                         cacheWidth: 96,

@@ -340,7 +340,7 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
         }
       }
     });
-    _syncPollTimer = Timer.periodic(const Duration(seconds: 10), (_) {
+    _syncPollTimer = Timer.periodic(const Duration(seconds: 90), (_) {
       if (!isPlaying && _appInForeground) {
         unawaited(checkRemoteHandoff());
       }

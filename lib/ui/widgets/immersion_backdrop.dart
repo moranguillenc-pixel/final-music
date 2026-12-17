@@ -42,12 +42,15 @@ class ImmersionBackdrop extends StatelessWidget {
         final coverUrl = track?.thumbnailUrl;
         final customPath = settings.customArtForTrack(track?.videoId);
 
+        final blur = settings.backdropBlur;
+        final decodeWidth = blur > 0.5 ? 220 : 720;
+
         Widget fallbackLayer() => characterAsset.isNotEmpty
             ? Image.asset(
                 characterAsset,
                 fit: BoxFit.cover,
                 alignment: const Alignment(0, -0.35),
-                cacheWidth: 720,
+                cacheWidth: decodeWidth,
               )
             : ColoredBox(color: tokens.bg);
 
@@ -59,7 +62,7 @@ class ImmersionBackdrop extends StatelessWidget {
             File(customPath),
             fit: BoxFit.cover,
             alignment: const Alignment(0, -0.35),
-            cacheWidth: 720,
+            cacheWidth: decodeWidth,
             errorBuilder: (_, _, _) => fallbackLayer(),
           );
         } else if (mode == BackdropMode.cover && coverUrl != null && coverUrl.isNotEmpty) {
@@ -67,7 +70,7 @@ class ImmersionBackdrop extends StatelessWidget {
             imageUrl: coverUrl,
             fit: BoxFit.cover,
             alignment: const Alignment(0, -0.3),
-            memCacheWidth: 720,
+            memCacheWidth: decodeWidth,
             placeholder: (_, _) => fallbackLayer(),
             errorWidget: (_, _, _) => fallbackLayer(),
           );
@@ -75,7 +78,6 @@ class ImmersionBackdrop extends StatelessWidget {
           imageLayer = fallbackLayer();
         }
 
-        final blur = settings.backdropBlur;
         if (blur > 0.5) {
           imageLayer = ImageFiltered(
             imageFilter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),

@@ -8,6 +8,7 @@ import '../../models/track_item.dart';
 import '../../services/audio_controller.dart';
 import '../../services/settings_controller.dart';
 import '../../theme/app_themes.dart';
+import '../../theme/theme_covers.dart';
 
 /// Clean box-free Now Playing centerpiece inspired by Apple Music / Tidal.
 /// Automatically prefers the user's custom Pinterest gallery photo for the
@@ -92,7 +93,11 @@ class _CleanPlayerStageState extends State<CleanPlayerStage>
   Widget _artImage({BoxFit fit = BoxFit.cover}) {
     final track = widget.track;
     final t = widget.tokens;
-    final customPath = widget.audio.settings.customArtForTrack(track?.videoId);
+    final settings = widget.audio.settings;
+    final customPath = settings.customArtForTrack(track?.videoId);
+    final themeCover = settings.useCustomGalleryForArt
+        ? themeCoverForTrack(t.id, track?.videoId)
+        : null;
 
     Widget raw;
     if (customPath != null && File(customPath).existsSync()) {
@@ -100,7 +105,7 @@ class _CleanPlayerStageState extends State<CleanPlayerStage>
         File(customPath),
         fit: fit,
         alignment: const Alignment(0, -0.35),
-        cacheWidth: 720,
+        cacheWidth: 640,
         width: double.infinity,
         height: double.infinity,
         errorBuilder: (_, _, _) => Container(
@@ -108,6 +113,15 @@ class _CleanPlayerStageState extends State<CleanPlayerStage>
           alignment: Alignment.center,
           child: Icon(Icons.music_note_rounded, size: 52, color: t.textMuted),
         ),
+      );
+    } else if (themeCover != null) {
+      raw = Image.asset(
+        themeCover,
+        fit: fit,
+        alignment: const Alignment(0, -0.35),
+        cacheWidth: 640,
+        width: double.infinity,
+        height: double.infinity,
       );
     } else if (track == null || track.thumbnailUrl.isEmpty) {
       raw = Container(
@@ -260,9 +274,19 @@ class _CleanPlayerStageState extends State<CleanPlayerStage>
       children: [
         Flexible(
           child: Center(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              child: artwork,
+            child: GestureDetector(
+              onHorizontalDragEnd: (details) {
+                final v = details.primaryVelocity ?? 0;
+                if (v < -250) {
+                  audio.next();
+                } else if (v > 250) {
+                  audio.previous();
+                }
+              },
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                child: artwork,
+              ),
             ),
           ),
         ),

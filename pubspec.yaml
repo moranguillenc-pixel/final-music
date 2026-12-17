@@ -76,6 +76,27 @@ flutter:
   assets:
     - assets/yo_seed.json
     - assets/banners/
+    - assets/covers/adaWong/
+    - assets/covers/akane/
+    - assets/covers/alya/
+    - assets/covers/batman/
+    - assets/covers/blackCat/
+    - assets/covers/catwoman/
+    - assets/covers/farCry5/
+    - assets/covers/floresMarchitas/
+    - assets/covers/goku/
+    - assets/covers/haimiya/
+    - assets/covers/marin/
+    - assets/covers/nick/
+    - assets/covers/nightwing/
+    - assets/covers/patrickJane/
+    - assets/covers/rainbowSix/
+    - assets/covers/rogue/
+    - assets/covers/shinHaein/
+    - assets/covers/spiderman/
+    - assets/covers/waguri/
+    - assets/covers/wonderWoman/
+    - assets/covers/zoey/
 
   # To add assets to your application, add an assets section, like this:
   # assets:
