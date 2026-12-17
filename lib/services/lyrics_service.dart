@@ -226,10 +226,16 @@ class LyricsService {
       caseSensitive: false,
     ).hasMatch('${track.title} ${track.artist}');
 
-    // Step 2: LRCLIB (/api/get then /api/search with duration prioritization)
+    // Step 2: LRCLIB (/api/get then /api/search with smart ±25s duration scoring)
     String? raw = await _fetchFromLrclib(
       meta: meta,
       durationSec: targetDur,
+      wantSpanish: wantSpanish,
+    );
+
+    // Step 2.5: YouTube native timedtext captions (real [mm:ss] sync for MV/anime/K-pop)
+    raw ??= await _fetchFromYouTubeCaptions(
+      track.videoId,
       wantSpanish: wantSpanish,
     );
 
@@ -282,8 +288,8 @@ class LyricsService {
                 : 999;
             final synced = (m['syncedLyrics'] as String?)?.trim() ?? '';
             final plain = (m['plainLyrics'] as String?)?.trim() ?? '';
-            // Accept syncedLyrics within <= 8s immediately.
-            if (synced.isNotEmpty && durDiff <= 8) return synced;
+            // Accept syncedLyrics within <= 15s immediately.
+            if (synced.isNotEmpty && durDiff <= 15) return synced;
             // Hold plainLyrics as fallback so /api/search still gets a chance to find syncedLyrics!
             if (plain.isNotEmpty && plainGetFallback == null) {
               plainGetFallback = plain;
@@ -480,12 +486,13 @@ class LyricsService {
       final candTitle = _normCompare(m['trackName'] as String? ?? '');
       final candArtist = m['artistName'] as String? ?? '';
 
-      // Hard Gate 1: duration difference must be <= 8s when track duration is known.
+      // Hard Gate 1: duration difference must be <= 25s when track duration is known
+      // (videos often have 10-20s of intro/outro compared to studio tracks).
       var durDiff = 0;
       if (durationSec > 0) {
         if (candDur <= 0) continue;
         durDiff = (candDur - durationSec).abs();
-        if (durDiff > 8) continue;
+        if (durDiff > 25) continue;
       }
 
       // Hard Gate 2: at least one extracted artist must match LRCLIB's artistName.
@@ -493,19 +500,30 @@ class LyricsService {
         continue;
       }
 
-      // Prefer syncedLyrics whenever duration matches within <= 8s
-      // (fine-tunable with SYNC ±0.5s in UI).
+      final titleMatches = targetTitle.isNotEmpty &&
+          (candTitle.contains(targetTitle) || targetTitle.contains(candTitle));
+
+      // Require title match when duration differs by more than 8s.
+      if (durationSec > 0 && durDiff > 8 && !titleMatches) {
+        continue;
+      }
+
+      // Prefer syncedLyrics whenever duration matches within <= 20s
+      // (<= 8s gets a large bonus; fine-tunable with SYNC ±0.5s in UI).
       final allowSynced = synced.isNotEmpty &&
-          (durationSec <= 0 || (candDur > 0 && durDiff <= 8));
+          (durationSec <= 0 || (candDur > 0 && durDiff <= 20));
       if (!allowSynced && plain.isEmpty) continue;
 
-      var score = allowSynced ? 90 : 15;
+      var score = allowSynced ? 95 : 20;
       if (durationSec > 0) {
-        score += (16 - durDiff * 2);
+        if (durDiff <= 8) {
+          score += (40 - durDiff * 3);
+        } else {
+          score += (16 - (durDiff - 8) * 2);
+        }
       }
-      if (targetTitle.isNotEmpty &&
-          (candTitle.contains(targetTitle) || targetTitle.contains(candTitle))) {
-        score += 25;
+      if (titleMatches) {
+        score += 30;
       }
 
       if (wantSpanish) {
@@ -530,9 +548,120 @@ class LyricsService {
         ? (bestDur - durationSec).abs()
         : 0;
     final allowBestSynced = synced.isNotEmpty &&
-        (durationSec <= 0 || (bestDur > 0 && bestDiff <= 8));
+        (durationSec <= 0 || (bestDur > 0 && bestDiff <= 20));
     if (allowBestSynced) return synced;
     return plain.isNotEmpty ? plain : null;
+  }
+
+  /// Extracts real timed captions from YouTube's InnerTube player API (`fmt=json3`)
+  /// and converts them into standard `[mm:ss.xx]` LRC lines.
+  Future<String?> _fetchFromYouTubeCaptions(
+    String videoId, {
+    required bool wantSpanish,
+  }) async {
+    try {
+      final resp = await http
+          .post(
+            Uri.parse(
+              'https://www.youtube.com/youtubei/v1/player?prettyPrint=false',
+            ),
+            headers: const {
+              'Content-Type': 'application/json',
+              'User-Agent': _userAgent,
+              'Origin': 'https://www.youtube.com',
+            },
+            body: jsonEncode({
+              'videoId': videoId,
+              'context': {
+                'client': {
+                  'clientName': 'WEB',
+                  'clientVersion': '2.20250101.00.00',
+                  'hl': wantSpanish ? 'es' : 'en',
+                },
+              },
+            }),
+          )
+          .timeout(_httpTimeout);
+      if (resp.statusCode != 200) return null;
+
+      final data = jsonDecode(resp.body) as Map<String, dynamic>;
+      final captions = data['captions'] as Map<String, dynamic>?;
+      final renderer =
+          captions?['playerCaptionsTracklistRenderer'] as Map<String, dynamic>?;
+      final tracks = renderer?['captionTracks'] as List<dynamic>?;
+      if (tracks == null || tracks.isEmpty) return null;
+
+      // Prefer manual (non-ASR) captions; prioritize Spanish if requested.
+      Map<String, dynamic>? chosen;
+      var bestRank = -1;
+      for (final item in tracks) {
+        final tr = item as Map<String, dynamic>;
+        final url = tr['baseUrl'] as String?;
+        if (url == null || url.isEmpty) continue;
+        final kind = (tr['kind'] as String?) ?? '';
+        final lang = ((tr['languageCode'] as String?) ?? '').toLowerCase();
+        var rank = kind == 'asr' ? 1 : 10;
+        if (wantSpanish && lang.startsWith('es')) {
+          rank += 5;
+        } else if (!wantSpanish && (lang.startsWith('es') || lang.startsWith('en'))) {
+          rank += 3;
+        }
+        if (rank > bestRank) {
+          bestRank = rank;
+          chosen = tr;
+        }
+      }
+      if (chosen == null) return null;
+
+      final baseUrl = chosen['baseUrl'] as String;
+      final sep = baseUrl.contains('?') ? '&' : '?';
+      final capResp = await http
+          .get(
+            Uri.parse('$baseUrl${sep}fmt=json3'),
+            headers: const {'User-Agent': _userAgent},
+          )
+          .timeout(_httpTimeout);
+      if (capResp.statusCode != 200) return null;
+
+      final capJson = jsonDecode(capResp.body) as Map<String, dynamic>;
+      final events = capJson['events'] as List<dynamic>?;
+      if (events == null || events.isEmpty) return null;
+
+      final noiseRe = RegExp(
+        r'^[\[\(\♪♫\s]*(music|música|musica|applause|aplausos|instrumental|laughter|risas|cheering)[\]\)\♪♫\s]*$',
+        caseSensitive: false,
+      );
+      final buf = StringBuffer();
+      var validLines = 0;
+
+      for (final ev in events) {
+        final m = ev as Map<String, dynamic>;
+        final startMs = (m['tStartMs'] as num?)?.toInt();
+        final segs = m['segs'] as List<dynamic>?;
+        if (startMs == null || segs == null || segs.isEmpty) continue;
+
+        final text = segs
+            .map((s) => (s as Map<String, dynamic>)['utf8'] as String? ?? '')
+            .join()
+            .replaceAll('\n', ' ')
+            .replaceAll(RegExp(r'\s+'), ' ')
+            .trim();
+        if (text.isEmpty || text.length < 2 || noiseRe.hasMatch(text)) continue;
+
+        final totalSec = startMs ~/ 1000;
+        final mins = (totalSec ~/ 60).toString().padLeft(2, '0');
+        final secs = (totalSec % 60).toString().padLeft(2, '0');
+        final cs = ((startMs % 1000) ~/ 10).toString().padLeft(2, '0');
+        buf.writeln('[$mins:$secs.$cs] $text');
+        validLines++;
+      }
+
+      if (validLines < 4) return null;
+      return buf.toString().trim();
+    } catch (e) {
+      debugPrint('[CARLITOS_LYRICS] yt captions error: $e');
+      return null;
+    }
   }
 
   Future<String?> _fetchFromYouTubeMusic(String videoId) async {
