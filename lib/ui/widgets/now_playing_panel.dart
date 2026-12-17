@@ -1,19 +1,17 @@
 import 'dart:async';
-import 'dart:ui';
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import '../../models/track_item.dart';
 import '../../services/audio_controller.dart';
 import '../../services/settings_controller.dart';
 import '../../theme/app_themes.dart';
+import 'arc_player_controls.dart';
 import 'clean_player_stage.dart';
 import 'eq_sheet.dart';
 import 'lyrics_view.dart';
 import 'sound_waves_visualizer.dart';
 import 'tactile_interactive.dart';
-import 'theme_player_stages.dart';
 import 'waveform_seek_bar.dart';
 
 class NowPlayingPanel extends StatefulWidget {
@@ -119,56 +117,28 @@ class _NowPlayingPanelState extends State<NowPlayingPanel> {
         PlayerStyle.waves => Icons.waves_rounded,
       };
 
+  /// Lightweight zero-blur vignette over the global ImmersionBackdrop.
+  /// Avoids double fullscreen Gaussian blur for lower GPU load and cooler battery.
   Widget _buildAmbientBackdrop(
-    AppThemeTokens t,
-    String? thumbnailUrl,
-    String? trackId, {
-    double topAlpha = 0.78,
-    double midAlpha = 0.86,
-    double bottomAlpha = 0.96,
+    AppThemeTokens t, {
+    double topAlpha = 0.22,
+    double midAlpha = 0.45,
+    double bottomAlpha = 0.88,
   }) {
-    return RepaintBoundary(
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          Container(color: t.bg),
-          if (thumbnailUrl != null && thumbnailUrl.isNotEmpty)
-            AnimatedSwitcher(
-              duration: const Duration(milliseconds: 420),
-              switchInCurve: Curves.easeOut,
-              switchOutCurve: Curves.easeIn,
-              child: ImageFiltered(
-                key: ValueKey(trackId ?? thumbnailUrl),
-                imageFilter: ImageFilter.blur(sigmaX: 30, sigmaY: 30),
-                child: Transform.scale(
-                  scale: 1.12,
-                  child: CachedNetworkImage(
-                    imageUrl: thumbnailUrl,
-                    memCacheWidth: 120,
-                    fit: BoxFit.cover,
-                    width: double.infinity,
-                    height: double.infinity,
-                    fadeInDuration: Duration.zero,
-                    fadeOutDuration: Duration.zero,
-                  ),
-                ),
-              ),
-            ),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                stops: const [0.0, 0.52, 1.0],
-                colors: [
-                  t.bg.withValues(alpha: topAlpha),
-                  t.bg.withValues(alpha: midAlpha),
-                  t.bg.withValues(alpha: bottomAlpha),
-                ],
-              ),
-            ),
+    return IgnorePointer(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            stops: const [0.0, 0.48, 1.0],
+            colors: [
+              t.bg.withValues(alpha: topAlpha),
+              t.bg.withValues(alpha: midAlpha),
+              t.bg.withValues(alpha: bottomAlpha),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -297,11 +267,39 @@ class _NowPlayingPanelState extends State<NowPlayingPanel> {
   Widget _buildSeekSection(
     AppThemeTokens t,
     AudioController audio,
-    TrackItem? track,
-  ) {
+    TrackItem? track, {
+    bool useArc = true,
+  }) {
     return ValueListenableBuilder<Duration>(
       valueListenable: audio.positionNotifier,
       builder: (context, pos, _) {
+        final thumbColor = (t.id == AppThemeId.batman ||
+                t.id == AppThemeId.spiderman ||
+                t.id == AppThemeId.rogue ||
+                t.id == AppThemeId.goku ||
+                t.id == AppThemeId.wonderWoman)
+            ? t.secondary
+            : Colors.white;
+
+        if (useArc) {
+          return ArcSeekBar(
+            position: pos,
+            duration: audio.duration,
+            activeColor: t.primary,
+            inactiveColor: t.textMuted.withValues(alpha: 0.24),
+            thumbColor: thumbColor,
+            timeStyle: t.monoFont(TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: t.textPrimary.withValues(alpha: 0.88),
+            )),
+            onSeek: (d) {
+              audio.seek(d);
+              _scheduleWavesAutoHide();
+            },
+          );
+        }
+
         return Column(
           children: [
             WaveformSeekBar(
@@ -310,13 +308,7 @@ class _NowPlayingPanelState extends State<NowPlayingPanel> {
               duration: audio.duration,
               activeColor: t.primary,
               inactiveColor: t.textMuted.withValues(alpha: 0.28),
-              thumbColor: (t.id == AppThemeId.batman ||
-                      t.id == AppThemeId.spiderman ||
-                      t.id == AppThemeId.rogue ||
-                      t.id == AppThemeId.goku ||
-                      t.id == AppThemeId.wonderWoman)
-                  ? t.secondary
-                  : Colors.white,
+              thumbColor: thumbColor,
               angularBars: t.shape == ThemeShape.chamfer ||
                   t.shape == ThemeShape.torn ||
                   t.shape == ThemeShape.filmstrip ||
@@ -359,16 +351,15 @@ class _NowPlayingPanelState extends State<NowPlayingPanel> {
     TrackItem? track,
   ) {
     return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
       children: [
-        _tactileIconControl(
-          t: t,
+        MechanicalKeycapButton(
+          tokens: t,
           icon: audio.isCurrentQueueLocked
               ? Icons.lock_rounded
               : Icons.shuffle_rounded,
-          size: 22,
-          color: audio.isCurrentQueueLocked ? t.primary : t.textMuted,
-          active: audio.isCurrentQueueLocked,
+          iconSize: 20,
+          isActive: audio.isCurrentQueueLocked,
           tooltip: audio.isCurrentQueueLocked
               ? 'Cola de "Yo" bloqueada (desbloquea en Cola)'
               : 'Mezclar cola',
@@ -377,7 +368,8 @@ class _NowPlayingPanelState extends State<NowPlayingPanel> {
               ScaffoldMessenger.of(context).showSnackBar(
                 const SnackBar(
                   duration: Duration(seconds: 2),
-                  content: Text('🔒 Cola bloqueada — desbloquea en la pestaña Cola para mezclar'),
+                  content: Text(
+                      '🔒 Cola bloqueada — desbloquea en la pestaña Cola para mezclar'),
                 ),
               );
               return;
@@ -386,21 +378,25 @@ class _NowPlayingPanelState extends State<NowPlayingPanel> {
             _scheduleWavesAutoHide();
           },
         ),
-        _tactileIconControl(
-          t: t,
+        MechanicalKeycapButton(
+          tokens: t,
           icon: Icons.skip_previous_rounded,
-          size: 35,
-          color: t.textPrimary,
+          iconSize: 26,
           tooltip: 'Anterior',
           onTap: () {
             audio.previous();
             _scheduleWavesAutoHide();
           },
         ),
-        ThemedPlayButton(
+        MechanicalKeycapButton(
           tokens: t,
-          isPlaying: audio.isPlaying,
-          isBuffering: audio.isBuffering,
+          icon: audio.isPlaying
+              ? Icons.pause_rounded
+              : Icons.play_arrow_rounded,
+          iconSize: 30,
+          isPrimary: true,
+          isLoading: audio.isBuffering,
+          tooltip: audio.isPlaying ? 'Pausar' : 'Reproducir',
           onTap: () {
             if (track == null) {
               audio.playAt(0);
@@ -409,24 +405,22 @@ class _NowPlayingPanelState extends State<NowPlayingPanel> {
             }
           },
         ),
-        _tactileIconControl(
-          t: t,
+        MechanicalKeycapButton(
+          tokens: t,
           icon: Icons.skip_next_rounded,
-          size: 35,
-          color: t.textPrimary,
+          iconSize: 26,
           tooltip: 'Siguiente',
           onTap: () {
             audio.next();
             _scheduleWavesAutoHide();
           },
         ),
-        _tactileIconControl(
-          t: t,
-          icon: Icons.translate_rounded,
-          size: 22,
-          color: _showLyrics ? t.primary : t.textMuted,
-          active: _showLyrics,
-          tooltip: 'Letras y Traducción',
+        MechanicalKeycapButton(
+          tokens: t,
+          icon: Icons.auto_awesome_rounded,
+          iconSize: 20,
+          isActive: _showLyrics,
+          tooltip: 'Letras Constelación / Lista',
           onTap: () {
             setState(() {
               _showLyrics = !_showLyrics;
@@ -480,7 +474,7 @@ class _NowPlayingPanelState extends State<NowPlayingPanel> {
     return Stack(
       fit: StackFit.expand,
       children: [
-        _buildAmbientBackdrop(t, track?.thumbnailUrl, track?.videoId),
+        _buildAmbientBackdrop(t),
         SafeArea(
           top: false,
           child: Padding(
@@ -548,11 +542,9 @@ class _NowPlayingPanelState extends State<NowPlayingPanel> {
         children: [
           _buildAmbientBackdrop(
             t,
-            track?.thumbnailUrl,
-            track?.videoId,
-            topAlpha: 0.86,
-            midAlpha: 0.92,
-            bottomAlpha: 0.98,
+            topAlpha: 0.72,
+            midAlpha: 0.84,
+            bottomAlpha: 0.94,
           ),
           // Fullscreen real-FFT sound waves
           Positioned.fill(
@@ -614,7 +606,7 @@ class _NowPlayingPanelState extends State<NowPlayingPanel> {
                         ),
                         const SizedBox(height: 12),
                       ],
-                      _buildSeekSection(t, audio, track),
+                      _buildSeekSection(t, audio, track, useArc: false),
                       const SizedBox(height: 12),
                       _buildPlaybackControls(t, audio, track),
                     ],

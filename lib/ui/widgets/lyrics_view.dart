@@ -4,6 +4,7 @@ import 'package:flutter/rendering.dart';
 import '../../services/audio_controller.dart';
 import '../../services/lyrics_service.dart';
 import '../../theme/app_themes.dart';
+import 'constellation_lyrics_view.dart';
 
 class LyricsView extends StatefulWidget {
   final AudioController audio;
@@ -16,18 +17,73 @@ class LyricsView extends StatefulWidget {
 
 class _LyricsViewState extends State<LyricsView> {
   final ScrollController _scrollCtrl = ScrollController();
+  final ValueNotifier<int> _activeIdxNotifier = ValueNotifier<int>(-1);
   List<GlobalKey> _lineKeys = const [];
   int _lastActive = -1;
   String? _lastTrackId;
   bool _lastShowTranslation = false;
+  bool _constellationMode = true;
   DateTime _lastManualScroll = DateTime.fromMillisecondsSinceEpoch(0);
   bool _plainPostFrameScheduled = false;
   double _pendingPlainProgress = 0.0;
 
   @override
+  void initState() {
+    super.initState();
+    widget.audio.positionNotifier.addListener(_onPositionTick);
+    _onPositionTick();
+  }
+
+  @override
+  void didUpdateWidget(covariant LyricsView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.audio != widget.audio) {
+      oldWidget.audio.positionNotifier.removeListener(_onPositionTick);
+      widget.audio.positionNotifier.addListener(_onPositionTick);
+    }
+    _onPositionTick();
+  }
+
+  @override
   void dispose() {
+    widget.audio.positionNotifier.removeListener(_onPositionTick);
+    _activeIdxNotifier.dispose();
     _scrollCtrl.dispose();
     super.dispose();
+  }
+
+  void _onPositionTick() {
+    final audio = widget.audio;
+    final pos = audio.positionNotifier.value;
+    final shiftedMs = pos.inMilliseconds + audio.lyricsOffsetMs;
+    final effectivePos = Duration(milliseconds: shiftedMs < 0 ? 0 : shiftedMs);
+    final activeIdx = _findActiveIndex(effectivePos);
+
+    if (_activeIdxNotifier.value != activeIdx) {
+      _activeIdxNotifier.value = activeIdx;
+    }
+
+    final recentlyScrolled = DateTime.now().difference(_lastManualScroll) <
+        const Duration(seconds: 4);
+
+    if (activeIdx >= 0) {
+      if (!_constellationMode && !recentlyScrolled && activeIdx != _lastActive) {
+        _lastActive = activeIdx;
+        _scrollToLine(activeIdx);
+      }
+    } else if (!_constellationMode &&
+        audio.lyrics.isNotEmpty &&
+        !audio.isLoadingLyrics &&
+        !recentlyScrolled) {
+      final totalDuration = audio.duration > Duration.zero
+          ? audio.duration
+          : Duration(seconds: audio.currentTrack?.durationSeconds ?? 0);
+      if (totalDuration > Duration.zero) {
+        final progress =
+            (pos.inMilliseconds / totalDuration.inMilliseconds).clamp(0.0, 1.0);
+        _schedulePlainAutoScroll(progress);
+      }
+    }
   }
 
   void _syncLineKeys(String? trackId, int count, bool showTranslation) {
@@ -112,6 +168,19 @@ class _LyricsViewState extends State<LyricsView> {
     return active;
   }
 
+  void _jumpToSyncedLine(AudioController audio, int index) {
+    if (index < 0 || index >= audio.lyrics.length) return;
+    _lastManualScroll = DateTime.fromMillisecondsSinceEpoch(0);
+    _lastActive = index;
+    _activeIdxNotifier.value = index;
+    final line = audio.lyrics[index];
+    final targetMs = line.timestamp.inMilliseconds - audio.lyricsOffsetMs;
+    audio.seek(Duration(milliseconds: targetMs < 0 ? 0 : targetMs));
+    if (!_constellationMode) {
+      _scrollToLine(index);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = AppThemeTokens.of(context);
@@ -119,36 +188,10 @@ class _LyricsViewState extends State<LyricsView> {
     final currentId = audio.currentTrack?.videoId;
     _syncLineKeys(currentId, audio.lyrics.length, audio.showSpanishTranslation);
 
-    return ValueListenableBuilder<Duration>(
-      valueListenable: audio.positionNotifier,
-      builder: (context, pos, _) {
-        final offsetDur = Duration(milliseconds: audio.lyricsOffsetMs);
-        final shiftedMs = pos.inMilliseconds + offsetDur.inMilliseconds;
-        final effectivePos = Duration(milliseconds: shiftedMs < 0 ? 0 : shiftedMs);
-
-        final activeIdx = _findActiveIndex(effectivePos);
+    return ValueListenableBuilder<int>(
+      valueListenable: _activeIdxNotifier,
+      builder: (context, activeIdx, _) {
         final isSynced = activeIdx >= 0;
-        final recentlyScrolled = DateTime.now().difference(_lastManualScroll) <
-            const Duration(seconds: 4);
-
-        if (isSynced) {
-          if (!recentlyScrolled && activeIdx != _lastActive) {
-            _lastActive = activeIdx;
-            _scrollToLine(activeIdx);
-          }
-        } else if (audio.lyrics.isNotEmpty && !audio.isLoadingLyrics) {
-          if (!recentlyScrolled) {
-            final totalDuration = audio.duration > Duration.zero
-                ? audio.duration
-                : Duration(seconds: audio.currentTrack?.durationSeconds ?? 0);
-            if (totalDuration > Duration.zero) {
-              final progress =
-                  (pos.inMilliseconds / totalDuration.inMilliseconds)
-                      .clamp(0.0, 1.0);
-              _schedulePlainAutoScroll(progress);
-            }
-          }
-        }
 
         return Column(
           children: [
@@ -156,27 +199,38 @@ class _LyricsViewState extends State<LyricsView> {
               padding: const EdgeInsets.fromLTRB(8, 2, 8, 4),
               child: Row(
                 children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: isSynced
-                          ? t.primary.withValues(alpha: 0.16)
-                          : t.surface.withValues(alpha: 0.7),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: isSynced
-                            ? t.primary.withValues(alpha: 0.65)
-                            : t.border,
+                  InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () {
+                      setState(() {
+                        _constellationMode = !_constellationMode;
+                        if (!_constellationMode && activeIdx >= 0) {
+                          _lastActive = activeIdx;
+                          _scrollToLine(activeIdx);
+                        }
+                      });
+                    },
+                    child: Container(
+                      padding:
+                          const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: _constellationMode
+                            ? t.primary.withValues(alpha: 0.2)
+                            : t.surface.withValues(alpha: 0.78),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: _constellationMode ? t.primary : t.border,
+                        ),
                       ),
-                    ),
-                    child: Text(
-                      isSynced ? 'SYNC [mm:ss]' : 'SOLO TEXTO',
-                      style: t.monoFont(TextStyle(
-                        fontSize: 9.5,
-                        fontWeight: FontWeight.w700,
-                        color: isSynced ? t.primary : t.textMuted,
-                        letterSpacing: 0.7,
-                      )),
+                      child: Text(
+                        _constellationMode ? '✦ Constelación' : '≡ Lista',
+                        style: t.monoFont(TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          color: _constellationMode ? t.primary : t.textPrimary,
+                          letterSpacing: 0.4,
+                        )),
+                      ),
                     ),
                   ),
                   const Spacer(),
@@ -351,66 +405,70 @@ class _LyricsViewState extends State<LyricsView> {
                             ),
                           ),
                         )
-                      : ShaderMask(
-                          shaderCallback: (Rect bounds) =>
-                              const LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            stops: [0.0, 0.08, 0.88, 1.0],
-                            colors: [
-                              Colors.transparent,
-                              Colors.white,
-                              Colors.white,
-                              Colors.transparent,
-                            ],
-                          ).createShader(bounds),
-                          blendMode: BlendMode.dstIn,
-                          child: NotificationListener<UserScrollNotification>(
-                            onNotification: (n) {
-                              if (n.direction != ScrollDirection.idle) {
-                                _lastManualScroll = DateTime.now();
-                              }
-                              return false;
-                            },
-                            child: SingleChildScrollView(
-                              controller: _scrollCtrl,
-                              padding: const EdgeInsets.fromLTRB(16, 18, 16, 56),
-                              child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: List.generate(audio.lyrics.length, (i) {
-                                final line = audio.lyrics[i];
-                                final isActive = isSynced && i == activeIdx;
+                      : _constellationMode
+                          ? ConstellationLyricsView(
+                              tokens: t,
+                              lines: audio.lyrics,
+                              activeIdx: activeIdx,
+                              isSynced: isSynced,
+                              showTranslation: audio.showSpanishTranslation,
+                              onJumpToLine: isSynced
+                                  ? (idx) => _jumpToSyncedLine(audio, idx)
+                                  : null,
+                            )
+                          : ShaderMask(
+                              shaderCallback: (Rect bounds) =>
+                                  const LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                stops: [0.0, 0.08, 0.88, 1.0],
+                                colors: [
+                                  Colors.transparent,
+                                  Colors.white,
+                                  Colors.white,
+                                  Colors.transparent,
+                                ],
+                              ).createShader(bounds),
+                              blendMode: BlendMode.dstIn,
+                              child: NotificationListener<UserScrollNotification>(
+                                onNotification: (n) {
+                                  if (n.direction != ScrollDirection.idle) {
+                                    _lastManualScroll = DateTime.now();
+                                  }
+                                  return false;
+                                },
+                                child: SingleChildScrollView(
+                                  controller: _scrollCtrl,
+                                  padding:
+                                      const EdgeInsets.fromLTRB(16, 18, 16, 56),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: List.generate(
+                                        audio.lyrics.length, (i) {
+                                      final line = audio.lyrics[i];
+                                      final isActive =
+                                          isSynced && i == activeIdx;
 
-                                return GestureDetector(
-                                  key: _lineKeys[i],
-                                  onTap: isSynced
-                                      ? () {
-                                          _lastManualScroll =
-                                              DateTime.fromMillisecondsSinceEpoch(0);
-                                          _lastActive = i;
-                                          final targetMs =
-                                              line.timestamp.inMilliseconds -
-                                                  audio.lyricsOffsetMs;
-                                          audio.seek(Duration(
-                                            milliseconds:
-                                                targetMs < 0 ? 0 : targetMs,
-                                          ));
-                                          _scrollToLine(i);
-                                        }
-                                      : null,
-                                  child: _buildThemedLyricLine(
-                                    t: t,
-                                    line: line,
-                                    isActive: isActive,
-                                    isSynced: isSynced,
-                                    showTranslation: audio.showSpanishTranslation,
+                                      return GestureDetector(
+                                        key: _lineKeys[i],
+                                        onTap: isSynced
+                                            ? () => _jumpToSyncedLine(audio, i)
+                                            : null,
+                                        child: _buildThemedLyricLine(
+                                          t: t,
+                                          line: line,
+                                          isActive: isActive,
+                                          isSynced: isSynced,
+                                          showTranslation:
+                                              audio.showSpanishTranslation,
+                                        ),
+                                      );
+                                    }),
                                   ),
-                                );
-                              }),
+                                ),
+                              ),
                             ),
-                          ),
-                        ),
-                      ),
             ),
           ],
         );
