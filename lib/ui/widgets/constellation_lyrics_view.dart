@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -7,15 +8,16 @@ import '../../models/track_item.dart';
 import '../../theme/app_themes.dart';
 
 /// Interactive Constellation Lyrics canvas.
-/// Renders the active verse as connected glowing star-words, with subtle
-/// ghost previews of the previous and next verses.
-/// Zero continuous animation loops — repaints only when [activeIdx] changes.
+/// Progressively illuminates the active verse star-by-star along connected
+/// constellation lines following [verseProgressNotifier] (0.0 -> 1.0).
+/// Strictly driven by playback position — zero idle animation loops when paused.
 class ConstellationLyricsView extends StatelessWidget {
   final AppThemeTokens tokens;
   final List<LyricLine> lines;
   final int activeIdx;
   final bool isSynced;
   final bool showTranslation;
+  final ValueListenable<double> verseProgressNotifier;
   final ValueChanged<int>? onJumpToLine;
 
   const ConstellationLyricsView({
@@ -25,6 +27,7 @@ class ConstellationLyricsView extends StatelessWidget {
     required this.activeIdx,
     required this.isSynced,
     required this.showTranslation,
+    required this.verseProgressNotifier,
     this.onJumpToLine,
   });
 
@@ -34,9 +37,9 @@ class ConstellationLyricsView extends StatelessWidget {
     final raw = cleaned.split(' ');
     if (raw.length <= 6) return raw;
 
-    // Group short adjacent words so the constellation stays airy (max 6 stars)
+    // Group adjacent words so the constellation stays airy (max 6 stars)
     final grouped = <String>[];
-    final targetGroups = 6;
+    const targetGroups = 6;
     final chunkSize = (raw.length / targetGroups).ceil();
     for (var i = 0; i < raw.length; i += chunkSize) {
       final end = math.min(i + chunkSize, raw.length);
@@ -61,11 +64,14 @@ class ConstellationLyricsView extends StatelessWidget {
     return List.generate(count, (i) {
       final frac = i / (count - 1);
       final jitterX = (rng.nextDouble() - 0.5) * (usableW / (count * 5.5));
-      final x = (padX + usableW * frac + jitterX).clamp(padX, size.width - padX);
+      final x = (padX + usableW * frac + jitterX)
+          .clamp(padX, size.width - padX)
+          .toDouble();
       final wave = math.sin(frac * math.pi * 1.65 + phase);
       final zigzag = (i.isEven ? -1.0 : 1.0) * 0.35;
       final y = (centerY + (wave * 0.65 + zigzag) * amplitude)
-          .clamp(size.height * 0.22, size.height * 0.78);
+          .clamp(size.height * 0.22, size.height * 0.78)
+          .toDouble();
       return Offset(x, y);
     });
   }
@@ -82,9 +88,7 @@ class ConstellationLyricsView extends StatelessWidget {
       );
     }
 
-    final safeIdx = (isSynced && activeIdx >= 0 && activeIdx < lines.length)
-        ? activeIdx
-        : 0;
+    final safeIdx = (activeIdx >= 0 && activeIdx < lines.length) ? activeIdx : 0;
     final currentLine = lines[safeIdx];
     final prevLine = safeIdx > 0 ? lines[safeIdx - 1] : null;
     final nextLine = safeIdx + 1 < lines.length ? lines[safeIdx + 1] : null;
@@ -128,7 +132,7 @@ class ConstellationLyricsView extends StatelessWidget {
                           textAlign: TextAlign.center,
                           style: t.bodyFont(TextStyle(
                             fontSize: 12.5,
-                            color: t.textMuted.withValues(alpha: 0.48),
+                            color: t.textMuted.withValues(alpha: 0.45),
                           )),
                         ),
                       ),
@@ -136,10 +140,10 @@ class ConstellationLyricsView extends StatelessWidget {
                   ),
           ),
 
-          // Main Constellation Canvas
+          // Main Constellation Canvas (progressively illuminates star-by-star)
           Expanded(
             child: AnimatedSwitcher(
-              duration: const Duration(milliseconds: 280),
+              duration: const Duration(milliseconds: 260),
               switchInCurve: Curves.easeOutCubic,
               switchOutCurve: Curves.easeInCubic,
               child: LayoutBuilder(
@@ -152,40 +156,55 @@ class ConstellationLyricsView extends StatelessWidget {
                     size,
                   );
 
-                  return Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      // Starfield + Constellation lines + Star dots
-                      RepaintBoundary(
-                        child: CustomPaint(
-                          size: size,
-                          painter: _ConstellationPainter(
-                            points: positions,
-                            seed: safeIdx,
-                            primaryColor: t.primary,
-                            starColor: t.textPrimary,
-                          ),
-                        ),
-                      ),
+                  return ValueListenableBuilder<double>(
+                    valueListenable: verseProgressNotifier,
+                    builder: (context, progress, _) {
+                      final clampedP = progress.clamp(0.0, 1.0);
+                      final activeWordFloat = nodes.length <= 1
+                          ? 0.0
+                          : clampedP * (nodes.length - 1);
+                      final currentWordIdx = activeWordFloat.round().clamp(
+                            0,
+                            nodes.length - 1,
+                          );
 
-                      // Word labels positioned cleanly above/below each star
-                      for (var i = 0; i < positions.length; i++)
-                        _buildStarLabel(
-                          context: context,
-                          t: t,
-                          word: nodes[i],
-                          pos: positions[i],
-                          canvasSize: size,
-                          index: i,
-                          total: positions.length,
-                          onTap: isSynced && onJumpToLine != null
-                              ? () {
-                                  HapticFeedback.selectionClick();
-                                  onJumpToLine!(safeIdx);
-                                }
-                              : null,
-                        ),
-                    ],
+                      return Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          // Starfield + progressive constellation beam + lit stars
+                          RepaintBoundary(
+                            child: CustomPaint(
+                              size: size,
+                              painter: _ConstellationPainter(
+                                points: positions,
+                                progress: clampedP,
+                                seed: safeIdx,
+                                primaryColor: t.primary,
+                                starColor: t.textPrimary,
+                              ),
+                            ),
+                          ),
+
+                          // Word labels that light up as the beam reaches each star
+                          for (var i = 0; i < positions.length; i++)
+                            _buildStarLabel(
+                              t: t,
+                              word: nodes[i],
+                              pos: positions[i],
+                              canvasSize: size,
+                              index: i,
+                              currentWordIdx: currentWordIdx,
+                              isReached: i <= activeWordFloat + 0.15,
+                              onTap: isSynced && onJumpToLine != null
+                                  ? () {
+                                      HapticFeedback.selectionClick();
+                                      onJumpToLine!(safeIdx);
+                                    }
+                                  : null,
+                            ),
+                        ],
+                      );
+                    },
                   );
                 },
               ),
@@ -246,7 +265,7 @@ class ConstellationLyricsView extends StatelessWidget {
             child: Text(
               isSynced
                   ? 'DESLIZA O TOCA UN VERSO PARA SALTAR'
-                  : 'SIN TIMESTAMPS • CAMBIA A LISTA PARA LEER COMPLETA',
+                  : 'AVANCE ESTIMADO • USA ≡ LISTA PARA VER COMPLETA',
               style: t.monoFont(TextStyle(
                 fontSize: 9,
                 letterSpacing: 1.4,
@@ -260,24 +279,30 @@ class ConstellationLyricsView extends StatelessWidget {
   }
 
   Widget _buildStarLabel({
-    required BuildContext context,
     required AppThemeTokens t,
     required String word,
     required Offset pos,
     required Size canvasSize,
     required int index,
-    required int total,
+    required int currentWordIdx,
+    required bool isReached,
     VoidCallback? onTap,
   }) {
     final placeAbove = index.isEven;
-    final isAnchor = index == 0 || index == total ~/ 2;
-    const labelWidth = 104.0;
+    final isCurrent = index == currentWordIdx;
+    const labelWidth = 108.0;
     final double left = (pos.dx - labelWidth / 2)
         .clamp(4.0, math.max(4.0, canvasSize.width - labelWidth - 4.0))
         .toDouble();
-    final double top = (placeAbove ? (pos.dy - 30.0) : (pos.dy + 11.0))
+    final double top = (placeAbove ? (pos.dy - 32.0) : (pos.dy + 12.0))
         .clamp(4.0, math.max(4.0, canvasSize.height - 28.0))
         .toDouble();
+
+    final textColor = isCurrent
+        ? Colors.white
+        : (isReached
+            ? t.textPrimary.withValues(alpha: 0.82)
+            : t.textPrimary.withValues(alpha: 0.34));
 
     return Positioned(
       left: left,
@@ -285,25 +310,30 @@ class ConstellationLyricsView extends StatelessWidget {
       width: labelWidth,
       child: GestureDetector(
         onTap: onTap,
-        child: Text(
-          word,
-          textAlign: TextAlign.center,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: t.headingFont(TextStyle(
-            fontSize: isAnchor ? 14.5 : 13.0,
-            fontWeight: isAnchor ? FontWeight.w800 : FontWeight.w600,
-            color: isAnchor
-                ? t.textPrimary
-                : t.textPrimary.withValues(alpha: 0.85),
-            height: 1.15,
-            shadows: [
-              Shadow(
-                color: Colors.black.withValues(alpha: 0.78),
-                blurRadius: 8,
-              ),
-            ],
-          )),
+        child: AnimatedScale(
+          duration: const Duration(milliseconds: 160),
+          curve: Curves.easeOutCubic,
+          scale: isCurrent ? 1.12 : 1.0,
+          child: Text(
+            word,
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: t.headingFont(TextStyle(
+              fontSize: isCurrent ? 15.0 : 13.0,
+              fontWeight: isCurrent ? FontWeight.w800 : FontWeight.w600,
+              color: textColor,
+              height: 1.15,
+              shadows: [
+                Shadow(
+                  color: isCurrent
+                      ? t.primary.withValues(alpha: 0.85)
+                      : Colors.black.withValues(alpha: 0.78),
+                  blurRadius: isCurrent ? 12 : 7,
+                ),
+              ],
+            )),
+          ),
         ),
       ),
     );
@@ -312,12 +342,14 @@ class ConstellationLyricsView extends StatelessWidget {
 
 class _ConstellationPainter extends CustomPainter {
   final List<Offset> points;
+  final double progress;
   final int seed;
   final Color primaryColor;
   final Color starColor;
 
   const _ConstellationPainter({
     required this.points,
+    required this.progress,
     required this.seed,
     required this.primaryColor,
     required this.starColor,
@@ -325,14 +357,14 @@ class _ConstellationPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    // 1. Subtle radial nebula aura behind the constellation (zero blur filter)
+    // 1. Subtle radial nebula aura behind the constellation
     final nebulaRect = Rect.fromLTWH(0, 0, size.width, size.height);
     final nebulaPaint = Paint()
       ..shader = RadialGradient(
         center: Alignment.center,
-        radius: 0.75,
+        radius: 0.78,
         colors: [
-          primaryColor.withValues(alpha: 0.14),
+          primaryColor.withValues(alpha: 0.16),
           Colors.transparent,
         ],
       ).createShader(nebulaRect);
@@ -345,65 +377,128 @@ class _ConstellationPainter extends CustomPainter {
       final sx = rng.nextDouble() * size.width;
       final sy = rng.nextDouble() * size.height;
       final r = 0.7 + rng.nextDouble() * 1.1;
-      dustPaint.color = starColor.withValues(alpha: 0.12 + rng.nextDouble() * 0.2);
+      dustPaint.color =
+          starColor.withValues(alpha: 0.12 + rng.nextDouble() * 0.2);
       canvas.drawCircle(Offset(sx, sy), r, dustPaint);
     }
 
     if (points.isEmpty) return;
 
-    // 3. Connected constellation polyline
-    if (points.length > 1) {
-      final path = Path()..moveTo(points.first.dx, points.first.dy);
-      for (var i = 1; i < points.length; i++) {
-        path.lineTo(points[i].dx, points[i].dy);
-      }
+    final segments = points.length - 1;
+    final exactCursor = segments > 0 ? progress.clamp(0.0, 1.0) * segments : 0.0;
 
-      // Faint outer glow stroke
+    // 3. Dim guide constellation polyline (full verse outline)
+    if (segments > 0) {
+      final fullPath = Path()..moveTo(points.first.dx, points.first.dy);
+      for (var i = 1; i < points.length; i++) {
+        fullPath.lineTo(points[i].dx, points[i].dy);
+      }
       canvas.drawPath(
-        path,
+        fullPath,
         Paint()
-          ..color = primaryColor.withValues(alpha: 0.22)
+          ..color = starColor.withValues(alpha: 0.16)
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 3.5
+          ..strokeWidth = 1.1
           ..strokeCap = StrokeCap.round
           ..strokeJoin = StrokeJoin.round,
       );
 
-      // Crisp inner star-thread
+      // 4. Progressive illuminated path up to exactCursor
+      final litPath = Path()..moveTo(points.first.dx, points.first.dy);
+      final fullSegs = exactCursor.floor().clamp(0, segments);
+      for (var i = 1; i <= fullSegs; i++) {
+        litPath.lineTo(points[i].dx, points[i].dy);
+      }
+      Offset headPoint = points[fullSegs];
+      if (fullSegs < segments) {
+        final frac = exactCursor - fullSegs;
+        headPoint = Offset.lerp(points[fullSegs], points[fullSegs + 1], frac)!;
+        litPath.lineTo(headPoint.dx, headPoint.dy);
+      }
+
+      // Outer glowing beam
       canvas.drawPath(
-        path,
+        litPath,
         Paint()
-          ..color = starColor.withValues(alpha: 0.48)
+          ..color = primaryColor.withValues(alpha: 0.34)
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.2
+          ..strokeWidth = 4.6
           ..strokeCap = StrokeCap.round
           ..strokeJoin = StrokeJoin.round,
+      );
+
+      // Bright inner thread
+      canvas.drawPath(
+        litPath,
+        Paint()
+          ..color = starColor.withValues(alpha: 0.85)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.6
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round,
+      );
+
+      // Travelling comet spark at headPoint
+      canvas.drawCircle(
+        headPoint,
+        7.5,
+        Paint()..color = primaryColor.withValues(alpha: 0.32),
+      );
+      canvas.drawCircle(
+        headPoint,
+        3.0,
+        Paint()..color = Colors.white,
       );
     }
 
-    // 4. Star nodes with halos
+    // 5. Star nodes (upcoming = dim, reached = lit, active = blazing)
+    final activeIdx = exactCursor.round().clamp(0, points.length - 1);
     for (var i = 0; i < points.length; i++) {
       final pt = points[i];
-      final isAccentStar = i == 0 || i == points.length - 1;
-      final dotColor = isAccentStar ? primaryColor : starColor;
-      final radius = i == points.length ~/ 2 ? 4.2 : 3.2;
+      final isCurrent = i == activeIdx;
+      final isReached = i <= exactCursor + 0.15;
 
-      canvas.drawCircle(
-        pt,
-        radius * 2.6,
-        Paint()..color = dotColor.withValues(alpha: 0.20),
-      );
-      canvas.drawCircle(
-        pt,
-        radius,
-        Paint()..color = dotColor,
-      );
+      if (isCurrent) {
+        canvas.drawCircle(
+          pt,
+          12.0,
+          Paint()..color = primaryColor.withValues(alpha: 0.32),
+        );
+        canvas.drawCircle(
+          pt,
+          5.0,
+          Paint()..color = primaryColor,
+        );
+        canvas.drawCircle(
+          pt,
+          2.6,
+          Paint()..color = Colors.white,
+        );
+      } else if (isReached) {
+        canvas.drawCircle(
+          pt,
+          8.0,
+          Paint()..color = starColor.withValues(alpha: 0.22),
+        );
+        canvas.drawCircle(
+          pt,
+          3.4,
+          Paint()..color = starColor,
+        );
+      } else {
+        canvas.drawCircle(
+          pt,
+          2.4,
+          Paint()..color = starColor.withValues(alpha: 0.28),
+        );
+      }
     }
   }
 
   @override
   bool shouldRepaint(covariant _ConstellationPainter old) {
-    return old.seed != seed ||
+    return (old.progress - progress).abs() > 0.008 ||
+        old.seed != seed ||
         old.primaryColor != primaryColor ||
         old.starColor != starColor ||
         old.points.length != points.length;
