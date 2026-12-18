@@ -287,13 +287,20 @@ class YoutubeService {
           preferAacOrHls: preferAacOrHls,
           clientProfile: profile,
         );
+        // On Android, prefer AAC-LC (mp4a) so ExoPlayer can route audio through
+        // the low-power hardware DSP (compressed_offload) instead of software
+        // Opus decoding on the CPU.
+        final preferAac = preferAacOrHls || Platform.isAndroid;
         // IOS_PRODUCER serves poToken-free AAC/HLS for madeForKids tracks where
         // VISIONOS/ANDROID_VR return UNPLAYABLE and IOS/ANDROID Opus 403.
-        if (preferAacOrHls || entry.isOpus || profile == 'IOS_PRODUCER') {
+        if (preferAacOrHls ||
+            (preferAac && !entry.isOpus && !entry.isHls) ||
+            (!preferAac && entry.isOpus) ||
+            profile == 'IOS_PRODUCER') {
           _streamCache[videoId] = entry;
           return entry;
         }
-        // Keep highest-bitrate non-HLS AAC fallback while searching remaining clients for Opus.
+        // Keep highest-bitrate non-HLS fallback while searching remaining clients.
         if (bestFallback == null ||
             (!entry.isHls && (bestFallback.isHls || entry.bitrate > bestFallback.bitrate))) {
           bestFallback = entry;
@@ -521,8 +528,9 @@ class YoutubeService {
     );
 
     Map<String, dynamic>? chosen;
+    final preferAac = preferAacOrHls || Platform.isAndroid;
     if (audioFormats.isNotEmpty) {
-      if (preferAacOrHls) {
+      if (preferAac) {
         final aac = audioFormats
             .where((f) => (f['mimeType'] as String).contains('mp4'))
             .toList();
@@ -531,7 +539,7 @@ class YoutubeService {
             .compareTo((a['bitrate'] as num?) ?? 0));
         chosen = pool.first;
       } else {
-        // Prefer Opus (webm) or highest bitrate AAC (m4a)
+        // Desktop: prefer Opus (webm) or highest bitrate AAC (m4a)
         final opus = audioFormats
             .where((f) => (f['mimeType'] as String).contains('opus'))
             .toList();

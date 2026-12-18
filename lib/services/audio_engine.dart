@@ -15,6 +15,7 @@ abstract class AudioEngine {
   Stream<Duration> get durationStream;
   Stream<bool> get completedStream;
   Stream<String> get errorStream;
+  Duration get currentPosition;
   bool get isStrictlyBuffering;
   int? get androidAudioSessionId;
 
@@ -121,6 +122,9 @@ class AndroidJustAudioEngine implements AudioEngine {
 
   @override
   Stream<String> get errorStream => _errorCtrl.stream;
+
+  @override
+  Duration get currentPosition => _player.position;
 
   @override
   bool get isStrictlyBuffering =>
@@ -273,6 +277,9 @@ class DesktopMediaKitEngine implements AudioEngine {
 
   @override
   Stream<String> get errorStream => _player.stream.error;
+
+  @override
+  Duration get currentPosition => _player.state.position;
 
   @override
   bool get isStrictlyBuffering => _player.state.buffering;

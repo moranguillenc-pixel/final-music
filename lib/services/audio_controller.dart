@@ -139,6 +139,7 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
   bool _statsLoaded = false;
 
   final List<StreamSubscription<dynamic>> _subs = [];
+  StreamSubscription<Duration>? _positionSub;
 
   final YoutubeAuthProvider ytAuth;
 
@@ -181,18 +182,35 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final resumed = state == AppLifecycleState.resumed;
-    if (_appInForeground && !resumed && currentTrack != null) {
-      unawaited(_saveLocalPlaybackState());
+    if (_appInForeground && !resumed) {
+      final livePos = engine.currentPosition;
+      if (livePos > Duration.zero) _lastKnownPos = livePos;
+      if (_positionSub != null && !_positionSub!.isPaused) {
+        _positionSub!.pause();
+      }
+      if (currentTrack != null) {
+        unawaited(_saveLocalPlaybackState());
+      }
     }
     _appInForeground = resumed;
-    if (resumed && (_hasOpenedCurrent || _lastKnownPos > Duration.zero)) {
-      positionNotifier.value = _lastKnownPos;
+    if (resumed) {
+      final livePos = engine.currentPosition;
+      if (livePos > Duration.zero) _lastKnownPos = livePos;
+      if (_positionSub != null && _positionSub!.isPaused) {
+        _positionSub!.resume();
+      }
+      if (_hasOpenedCurrent || _lastKnownPos > Duration.zero) {
+        positionNotifier.value = _lastKnownPos;
+      }
     }
   }
 
-  Duration get _effectivePosition => _appInForeground
-      ? position
-      : (_lastKnownPos > Duration.zero ? _lastKnownPos : position);
+  Duration get _effectivePosition {
+    if (_appInForeground) return position;
+    final livePos = engine.currentPosition;
+    if (livePos > Duration.zero) return livePos;
+    return _lastKnownPos > Duration.zero ? _lastKnownPos : position;
+  }
 
   static String _primaryArtistName(String raw) {
     var cleaned = raw
@@ -509,7 +527,7 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
       );
       notifyListeners();
     }));
-    _subs.add(engine.positionStream.listen((v) {
+    _positionSub = engine.positionStream.listen((v) {
       if (_isLoadingNewTrack) return;
       if (v > Duration.zero) {
         if (_bufferingWatchdog?.isActive == true &&
@@ -521,7 +539,8 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
       if (_appInForeground) {
         positionNotifier.value = v;
       }
-    }));
+    });
+    _subs.add(_positionSub!);
     _subs.add(engine.durationStream.listen((v) {
       duration = v;
       final t = currentTrack;
@@ -538,12 +557,14 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
     _subs.add(engine.completedStream.listen((completed) {
       if (!completed) return;
       final t = currentTrack;
+      final livePos = engine.currentPosition;
+      final endPos = livePos > Duration.zero ? livePos : _lastKnownPos;
       final prematureEof = t != null &&
           duration > const Duration(seconds: 15) &&
-          _lastKnownPos > const Duration(seconds: 3) &&
-          _lastKnownPos < duration - const Duration(seconds: 4);
+          endPos > const Duration(seconds: 3) &&
+          endPos < duration - const Duration(seconds: 4);
       if (prematureEof && !_isRecoveringEof) {
-        unawaited(_recoverAtPosition(t, _lastKnownPos));
+        unawaited(_recoverAtPosition(t, endPos));
         return;
       }
       _expectingPlayback = false;
