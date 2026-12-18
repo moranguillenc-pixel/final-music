@@ -289,23 +289,32 @@ def run_whisper_phase(
     dl_workers: int,
     gpu_workers: int,
     dl_delay: float,
+    priority_query: str = "",
 ) -> None:
     pending = [t for t in tracks if t.get("videoId") and t["videoId"] not in seed]
+    if priority_query:
+        q_low = priority_query.lower()
+        prio = [t for t in pending if q_low in (t.get("title") or "").lower()]
+        rest = [t for t in pending if q_low not in (t.get("title") or "").lower()]
+        pending = prio + rest
+        if prio:
+            print(f"==> Priorizadas {len(prio)} pista(s) con '{priority_query}' al inicio del lote.", flush=True)
     if limit > 0:
         pending = pending[:limit]
-    print(f"==> Fase 2 (RTX 4050 Whisper): {len(pending)} canciones sin letra por transcribir", flush=True)
+    print(f"==> Fase 2 (RTX 4050 Whisper '{model_name}'): {len(pending)} canciones sin letra por transcribir", flush=True)
     if not pending:
         print("Nada pendiente por transcribir.", flush=True)
         return
 
     from faster_whisper import WhisperModel
 
+    compute = "int8_float16" if "large" in model_name else "float16"
     print(
-        f"Cargando {gpu_workers}x faster-whisper '{model_name}' en CUDA float16 (vad_filter=False)...",
+        f"Cargando {gpu_workers}x faster-whisper '{model_name}' en CUDA {compute} (anti-alucinación)...",
         flush=True,
     )
     models = [
-        WhisperModel(model_name, device="cuda", compute_type="float16")
+        WhisperModel(model_name, device="cuda", compute_type=compute)
         for _ in range(gpu_workers)
     ]
 
@@ -369,14 +378,22 @@ def run_whisper_phase(
                     if audio_np is not None and len(audio_np) >= 16000:
                         segments, _ = model.transcribe(
                             audio_np,
-                            beam_size=2,
+                            beam_size=3,
                             vad_filter=False,
                             condition_on_previous_text=False,
-                            no_speech_threshold=0.68,
+                            no_speech_threshold=0.52,
+                            log_prob_threshold=-0.95,
+                            compression_ratio_threshold=2.2,
                         )
                         lines = []
                         last_txt = ""
                         for seg in segments:
+                            if getattr(seg, "no_speech_prob", 0.0) > 0.55:
+                                continue
+                            if getattr(seg, "avg_logprob", 0.0) < -0.95:
+                                continue
+                            if getattr(seg, "compression_ratio", 0.0) > 2.2:
+                                continue
                             txt = re.sub(r"\s+", " ", seg.text).strip()
                             if len(txt) < 2 or junk_re.search(txt):
                                 continue
@@ -446,12 +463,13 @@ def run_whisper_phase(
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--phase", choices=["api", "whisper", "all"], default="all")
-    parser.add_argument("--model", default="small", help="faster-whisper model (small/medium)")
+    parser.add_argument("--model", default="large-v3-turbo", help="faster-whisper model (small/medium/large-v3-turbo)")
     parser.add_argument("--limit", type=int, default=0, help="Max pending tracks for whisper (0 = all)")
     parser.add_argument("--api-workers", type=int, default=16, help="Parallel threads for oEmbed+LRCLIB")
     parser.add_argument("--dl-workers", type=int, default=2, help="Parallel yt-dlp prefetch threads")
-    parser.add_argument("--gpu-workers", type=int, default=2, help="Parallel CUDA model instances")
-    parser.add_argument("--dl-delay", type=float, default=2.0, help="Delay per yt-dlp download to avoid 429")
+    parser.add_argument("--gpu-workers", type=int, default=1, help="Parallel CUDA model instances")
+    parser.add_argument("--dl-delay", type=float, default=2.5, help="Delay per yt-dlp download to avoid 429")
+    parser.add_argument("--priority", default="", help="Substring to prioritize at the start of whisper batch")
     args = parser.parse_args()
 
     if args.phase in ("whisper", "all"):
@@ -472,6 +490,7 @@ def main() -> None:
             dl_workers=args.dl_workers,
             gpu_workers=args.gpu_workers,
             dl_delay=args.dl_delay,
+            priority_query=args.priority,
         )
 
 
