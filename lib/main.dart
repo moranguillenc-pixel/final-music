@@ -27,7 +27,7 @@ Future<void> main() async {
         androidNotificationChannelId: 'com.carlitos.music.channel.audio',
         androidNotificationChannelName: 'The Final Music',
         androidNotificationOngoing: false,
-        androidStopForegroundOnPause: false,
+        androidStopForegroundOnPause: true,
       ),
     );
   }

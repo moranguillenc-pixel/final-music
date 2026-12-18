@@ -31,10 +31,12 @@ class ImmersionBackdrop extends StatelessWidget {
   Widget build(BuildContext context) {
     return AnimatedBuilder(
       animation: Listenable.merge([settings, audio]),
-      builder: (context, _) {
+      child: child,
+      builder: (context, staticChild) {
+        final content = staticChild ?? child;
         final mode = settings.backdropMode;
         if (mode == BackdropMode.dark || settings.backdropOpacity <= 0.01) {
-          return Container(color: tokens.bg, child: child);
+          return Container(color: tokens.bg, child: content);
         }
 
         final assets = tokens.galleryAssets;
@@ -161,7 +163,7 @@ class ImmersionBackdrop extends StatelessWidget {
                   child: CustomPaint(painter: subtlePattern),
                 ),
               ),
-            child,
+            content,
           ],
         );
       },
