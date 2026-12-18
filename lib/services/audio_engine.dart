@@ -50,8 +50,6 @@ abstract class AudioEngine {
 /// Android engine powered by just_audio (ExoPlayer) + native AndroidLoudnessEnhancer
 /// and AndroidEqualizer for continuous, clipping-free loudness normalization.
 class AndroidJustAudioEngine implements AudioEngine {
-  final ja.AndroidLoudnessEnhancer _enhancer = ja.AndroidLoudnessEnhancer();
-  final ja.AndroidEqualizer _equalizer = ja.AndroidEqualizer();
   late final ja.AudioPlayer _player;
 
   final _errorCtrl = StreamController<String>.broadcast();
@@ -59,16 +57,11 @@ class AndroidJustAudioEngine implements AudioEngine {
   final _subs = <StreamSubscription<dynamic>>[];
 
   int? _audioSessionId;
-  bool _pendingEnhancerEnabled = false;
-  double _pendingEnhancerDb = 0.0;
-  bool _pendingEqEnabled = false;
-  List<double> _pendingEqGains = const [];
 
   AndroidJustAudioEngine() {
+    // No always-on AudioPipeline effects so Android can use low-power hardware
+    // Audio Offload instead of burning ~43% CPU in software DSP/MediaCodec_loop.
     _player = ja.AudioPlayer(
-      audioPipeline: ja.AudioPipeline(
-        androidAudioEffects: [_enhancer, _equalizer],
-      ),
       audioLoadConfiguration: const ja.AudioLoadConfiguration(
         androidLoadControl: ja.AndroidLoadControl(
           minBufferDuration: Duration(seconds: 30),
@@ -100,7 +93,6 @@ class AndroidJustAudioEngine implements AudioEngine {
       if (id != null && id != _audioSessionId) {
         _audioSessionId = id;
         debugPrint('[CARLITOS_AUDIO] Android audioSessionId ready: $id');
-        unawaited(_syncNativeEffects());
       }
     }));
   }
@@ -208,29 +200,18 @@ class AndroidJustAudioEngine implements AudioEngine {
     required List<double> eqGains,
   }) async {
     double vol = 1.0;
-    double enhancerDb = 0.0;
 
     if (normalize) {
       if (loudnessDb == null) {
         // Unknown metadata: -3 dB safe reference headroom (70%)
         vol = 0.70;
-        enhancerDb = 0.0;
       } else if (loudnessDb >= 0.0) {
         // Continuous attenuation from 1.0 at 0.0 dB down to 0.40
         vol = math.pow(10.0, -loudnessDb / 20.0).clamp(0.40, 1.0).toDouble();
-        enhancerDb = 0.0;
       } else {
-        // Continuous boost: 1.0 volume + proportional AndroidLoudnessEnhancer in dB
         vol = 1.0;
-        final maxBoost = mode == NormalizationMode.dynamic ? 8.0 : 6.0;
-        enhancerDb = (-loudnessDb).clamp(0.0, maxBoost).toDouble();
       }
     }
-
-    _pendingEnhancerEnabled = normalize && enhancerDb > 0.05;
-    _pendingEnhancerDb = enhancerDb;
-    _pendingEqEnabled = eqEnabled;
-    _pendingEqGains = eqGains;
 
     try {
       await _player.setVolume(vol);
@@ -238,44 +219,12 @@ class AndroidJustAudioEngine implements AudioEngine {
       debugPrint('[CARLITOS_ERR] just_audio setVolume: $e');
     }
 
-    await _syncNativeEffects();
-
     debugPrint(
-      '[CARLITOS_AUDIO] engine=just_audio mode=${mode.name} '
+      '[CARLITOS_AUDIO] engine=just_audio_offload mode=${mode.name} '
       'loudnessDb=${loudnessDb?.toStringAsFixed(2) ?? "null"} '
       'vol=${(vol * 100).toStringAsFixed(1)} '
-      'enhancerDb=${enhancerDb.toStringAsFixed(2)} '
       'sessionId=$_audioSessionId',
     );
-  }
-
-  Future<void> _syncNativeEffects() async {
-    if (_audioSessionId == null) return;
-    try {
-      await _enhancer.setEnabled(_pendingEnhancerEnabled);
-      await _enhancer.setTargetGain(_pendingEnhancerDb);
-    } catch (e) {
-      debugPrint('[CARLITOS_ERR] AndroidLoudnessEnhancer: $e');
-    }
-
-    try {
-      await _equalizer.setEnabled(_pendingEqEnabled);
-      if (_pendingEqEnabled && _pendingEqGains.isNotEmpty) {
-        final params = await _equalizer.parameters;
-        final bands = params.bands;
-        for (var i = 0; i < bands.length; i++) {
-          final srcIdx = ((i / math.max(1, bands.length - 1)) *
-                  (_pendingEqGains.length - 1))
-              .round()
-              .clamp(0, _pendingEqGains.length - 1);
-          final g = _pendingEqGains[srcIdx]
-              .clamp(params.minDecibels, params.maxDecibels);
-          await bands[i].setGain(g);
-        }
-      }
-    } catch (e) {
-      debugPrint('[CARLITOS_ERR] AndroidEqualizer: $e');
-    }
   }
 
   @override
