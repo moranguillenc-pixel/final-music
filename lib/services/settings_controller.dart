@@ -77,9 +77,13 @@ class SettingsController extends ChangeNotifier {
         for (final list in _themeCustomGalleries.values) ...list,
       ];
 
+  final Map<String, int> _themeCoverCursor = {};
+  final Map<String, Map<String, int>> _sessionTrackCoverIndex = {};
+
   /// Returns either a local file path (`isFile: true`) or bundled asset path
-  /// (`isFile: false`) for [videoId] under [themeId], mixing user-added theme
-  /// photos with the bundled Pinterest covers for that theme.
+  /// (`isFile: false`) for [videoId] under [themeId], assigning sequential
+  /// ordered indices (`0, 1, 2, ..., total - 1`) per track in order of
+  /// appearance so all theme images are shown without repeating the same few.
   ({String path, bool isFile})? resolveThemeCover(
     AppThemeId themeId,
     String? videoId,
@@ -91,11 +95,14 @@ class SettingsController extends ChangeNotifier {
     if (total == 0) return null;
 
     final key = (videoId == null || videoId.isEmpty) ? 'default' : videoId;
-    var hash = 0;
-    for (var i = 0; i < key.length; i++) {
-      hash = (hash * 31 + key.codeUnitAt(i)) & 0x7fffffff;
-    }
-    final idx = hash % total;
+    final themeKey = themeId.name;
+    final map = _sessionTrackCoverIndex.putIfAbsent(themeKey, () => {});
+    final idx = map.putIfAbsent(key, () {
+      final next = _themeCoverCursor[themeKey] ?? 0;
+      _themeCoverCursor[themeKey] = (next + 1) % total;
+      return next % total;
+    }) % total;
+
     if (idx < userPhotos.length) {
       return (path: userPhotos[idx], isFile: true);
     }

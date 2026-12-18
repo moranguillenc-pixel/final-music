@@ -43,7 +43,7 @@ class ConstellationLyricsView extends StatefulWidget {
 
 class _ConstellationLyricsViewState extends State<ConstellationLyricsView>
     with TickerProviderStateMixin, WidgetsBindingObserver {
-  static const double _bandHeight = 205.0;
+  static const double _bandHeight = 225.0;
 
   late final AnimationController _beamCtrl;
   late final AnimationController _cameraCtrl;
@@ -252,8 +252,8 @@ class _ConstellationLyricsViewState extends State<ConstellationLyricsView>
                       final camVerse = _currentCameraVerse;
                       final beamP = _beamCtrl.value.clamp(0.0, 1.0);
 
-                      // Only render visible window: 2 previous verses + active verse
-                      final minV = math.max(0, safeIdx - 2);
+                      // Only render visible window: 1 previous verse + active verse
+                      final minV = math.max(0, safeIdx - 1);
                       final maxV = safeIdx;
 
                       final layers = <_VerseConstellationData>[];
@@ -268,10 +268,10 @@ class _ConstellationLyricsViewState extends State<ConstellationLyricsView>
                           cameraVerse: camVerse,
                         );
 
-                        // Vertical fade so older verses drift softly out the top
+                        // Vertical fade so older verse drifts softly out the top
                         final relY = (v - camVerse).abs();
                         final verseFade =
-                            (1.0 - (relY * 0.48)).clamp(0.0, 1.0);
+                            (1.0 - (relY * 0.62)).clamp(0.0, 1.0);
 
                         layers.add(_VerseConstellationData(
                           verseIdx: v,
@@ -360,7 +360,7 @@ class _ConstellationLyricsViewState extends State<ConstellationLyricsView>
 
     for (var i = 0; i < count; i++) {
       final pt = layer.points[i];
-      if (pt.dy < -36 || pt.dy > canvasSize.height + 36) continue;
+      if (pt.dy < 34 || pt.dy > canvasSize.height - 28) continue;
 
       // Progressive reveal: word is INVISIBLE (0.0) until the beam arrives!
       final double wordReveal;
@@ -369,8 +369,8 @@ class _ConstellationLyricsViewState extends State<ConstellationLyricsView>
       } else if (count == 1) {
         wordReveal = 1.0;
       } else {
-        // Smooth 0 -> 1 fade right as cursor crosses (i - 0.18) .. (i + 0.05)
-        wordReveal = ((exactCursor - (i - 0.18)) / 0.23).clamp(0.0, 1.0);
+        // Match exact star reveal timing so word and star always appear together
+        wordReveal = ((exactCursor - (i - 0.14)) / 0.18).clamp(0.0, 1.0);
       }
 
       if (wordReveal <= 0.01) continue;
@@ -627,7 +627,7 @@ class _ContinuousConstellationPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _ContinuousConstellationPainter old) {
-    if ((old.cameraVerse - cameraVerse).abs() > 0.004) return true;
+    if (old.cameraVerse != cameraVerse) return true;
     if (old.layers.length != layers.length) return true;
     if (old.primaryColor != primaryColor || old.starColor != starColor) {
       return true;
@@ -636,7 +636,7 @@ class _ContinuousConstellationPainter extends CustomPainter {
       final a = layers.last;
       final b = old.layers.last;
       if (a.verseIdx != b.verseIdx) return true;
-      if ((a.progress - b.progress).abs() > 0.008) return true;
+      if (a.progress != b.progress) return true;
     }
     return false;
   }
