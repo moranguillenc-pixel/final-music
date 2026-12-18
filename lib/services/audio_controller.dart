@@ -181,6 +181,9 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final resumed = state == AppLifecycleState.resumed;
+    if (_appInForeground && !resumed && currentTrack != null) {
+      unawaited(_saveLocalPlaybackState());
+    }
     _appInForeground = resumed;
     if (resumed && (_hasOpenedCurrent || _lastKnownPos > Duration.zero)) {
       positionNotifier.value = _lastKnownPos;
@@ -324,14 +327,17 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void _startListenTracker() {
-    _listenTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+    // Battery-safe tracker: 5s interval (instead of 1s), local save every 30s,
+    // and cloud sync ONLY in foreground every 120s so the 5G/4G radio sleeps
+    // when the screen is off.
+    _listenTimer = Timer.periodic(const Duration(seconds: 5), (_) {
       if (isPlaying && currentTrack != null) {
         _sessionTrack = currentTrack;
-        _sessionListenedSeconds += 1;
-        if (_sessionListenedSeconds % 5 == 0) {
+        _sessionListenedSeconds += 5;
+        if (_sessionListenedSeconds % 30 == 0) {
           unawaited(_saveLocalPlaybackState());
         }
-        if (_sessionListenedSeconds % 10 == 0) {
+        if (_appInForeground && _sessionListenedSeconds % 120 == 0) {
           unawaited(cloudSync.pushPlaybackState(
             track: currentTrack!,
             position: _effectivePosition,
@@ -340,7 +346,7 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
         }
       }
     });
-    _syncPollTimer = Timer.periodic(const Duration(seconds: 90), (_) {
+    _syncPollTimer = Timer.periodic(const Duration(seconds: 120), (_) {
       if (!isPlaying && _appInForeground) {
         unawaited(checkRemoteHandoff());
       }

@@ -8,7 +8,6 @@ import '../../models/track_item.dart';
 import '../../services/audio_controller.dart';
 import '../../services/settings_controller.dart';
 import '../../theme/app_themes.dart';
-import '../../theme/theme_covers.dart';
 
 /// Clean box-free Now Playing centerpiece inspired by Apple Music / Tidal.
 /// Automatically prefers the user's custom Pinterest gallery photo for the
@@ -19,6 +18,7 @@ class CleanPlayerStage extends StatefulWidget {
   final TrackItem? track;
   final PlayerFrameMode frameMode;
   final bool enableHero;
+  final bool compactLandscape;
 
   const CleanPlayerStage({
     super.key,
@@ -27,6 +27,7 @@ class CleanPlayerStage extends StatefulWidget {
     required this.track,
     required this.frameMode,
     this.enableHero = false,
+    this.compactLandscape = false,
   });
 
   @override
@@ -94,15 +95,14 @@ class _CleanPlayerStageState extends State<CleanPlayerStage>
     final track = widget.track;
     final t = widget.tokens;
     final settings = widget.audio.settings;
-    final customPath = settings.customArtForTrack(track?.videoId);
-    final themeCover = settings.useCustomGalleryForArt
-        ? themeCoverForTrack(t.id, track?.videoId)
-        : null;
+    final resolved = settings.resolveThemeCover(t.id, track?.videoId);
 
     Widget raw;
-    if (customPath != null && File(customPath).existsSync()) {
+    if (resolved != null &&
+        resolved.isFile &&
+        File(resolved.path).existsSync()) {
       raw = Image.file(
-        File(customPath),
+        File(resolved.path),
         fit: fit,
         alignment: const Alignment(0, -0.35),
         cacheWidth: 640,
@@ -114,9 +114,9 @@ class _CleanPlayerStageState extends State<CleanPlayerStage>
           child: Icon(Icons.music_note_rounded, size: 52, color: t.textMuted),
         ),
       );
-    } else if (themeCover != null) {
+    } else if (resolved != null && !resolved.isFile) {
       raw = Image.asset(
-        themeCover,
+        resolved.path,
         fit: fit,
         alignment: const Alignment(0, -0.35),
         cacheWidth: 640,
@@ -268,28 +268,34 @@ class _CleanPlayerStageState extends State<CleanPlayerStage>
       );
     }
 
+    final swipeArtwork = Center(
+      child: GestureDetector(
+        onHorizontalDragEnd: (details) {
+          final v = details.primaryVelocity ?? 0;
+          if (v < -250) {
+            audio.next();
+          } else if (v > 250) {
+            audio.previous();
+          }
+        },
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: widget.compactLandscape ? 4 : 10,
+          ),
+          child: artwork,
+        ),
+      ),
+    );
+
+    if (widget.compactLandscape) {
+      return swipeArtwork;
+    }
+
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Flexible(
-          child: Center(
-            child: GestureDetector(
-              onHorizontalDragEnd: (details) {
-                final v = details.primaryVelocity ?? 0;
-                if (v < -250) {
-                  audio.next();
-                } else if (v > 250) {
-                  audio.previous();
-                }
-              },
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                child: artwork,
-              ),
-            ),
-          ),
-        ),
+        Flexible(child: swipeArtwork),
         const SizedBox(height: 18),
         Text(
           track?.title ?? 'Sin pista activa',

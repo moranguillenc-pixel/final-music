@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -5,7 +7,6 @@ import 'package:flutter/services.dart';
 import '../../models/track_item.dart';
 import '../../services/audio_controller.dart';
 import '../../theme/app_themes.dart';
-import '../../theme/theme_covers.dart';
 import 'track_options_sheet.dart';
 
 /// Curved rounded-squares queue browser (inspired by Reverie's curved arc list).
@@ -50,14 +51,24 @@ class _CurvedQueueViewState extends State<CurvedQueueView> {
     required bool isFocused,
     required bool isPlayingNow,
   }) {
-    final useThemeArt = widget.audio.settings.useCustomGalleryForArt;
-    final coverAsset =
-        useThemeArt ? themeCoverForTrack(t.id, track.videoId) : null;
+    final resolved =
+        widget.audio.settings.resolveThemeCover(t.id, track.videoId);
 
     Widget img;
-    if (coverAsset != null) {
+    if (resolved != null &&
+        resolved.isFile &&
+        File(resolved.path).existsSync()) {
+      img = Image.file(
+        File(resolved.path),
+        width: 54,
+        height: 54,
+        cacheWidth: 140,
+        fit: BoxFit.cover,
+        alignment: Alignment.topCenter,
+      );
+    } else if (resolved != null && !resolved.isFile) {
       img = Image.asset(
-        coverAsset,
+        resolved.path,
         width: 54,
         height: 54,
         cacheWidth: 140,

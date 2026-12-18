@@ -5,6 +5,9 @@ import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../theme/app_themes.dart';
+import '../theme/theme_covers.dart';
+
 enum NormalizationMode { faithful, dynamic }
 
 enum BackdropMode {
@@ -61,15 +64,53 @@ class SettingsController extends ChangeNotifier {
   double backdropBlur = 6.0; // 0.0 .. 24.0
   int bannerSlotIndex = 0; // 0 .. 2
 
-  // User's custom Pinterest/gallery images stored locally in app documents.
+  // User's custom Pinterest/gallery images stored locally per theme in app documents.
   bool useCustomGalleryForArt = true;
-  List<String> customGalleryPaths = [];
+  final Map<String, List<String>> _themeCustomGalleries = {};
 
-  String? customArtForTrack(String? videoId) {
-    if (!useCustomGalleryForArt || customGalleryPaths.isEmpty) return null;
+  /// Returns user-added custom photo paths for [themeId].
+  List<String> customGalleryPathsFor(AppThemeId themeId) =>
+      List.unmodifiable(_themeCustomGalleries[themeId.name] ?? const []);
+
+  /// Backwards-compatible accessor (all custom photos across themes).
+  List<String> get customGalleryPaths => [
+        for (final list in _themeCustomGalleries.values) ...list,
+      ];
+
+  /// Returns either a local file path (`isFile: true`) or bundled asset path
+  /// (`isFile: false`) for [videoId] under [themeId], mixing user-added theme
+  /// photos with the bundled Pinterest covers for that theme.
+  ({String path, bool isFile})? resolveThemeCover(
+    AppThemeId themeId,
+    String? videoId,
+  ) {
+    if (!useCustomGalleryForArt) return null;
+    final userPhotos = _themeCustomGalleries[themeId.name] ?? const [];
+    final bundled = themeCoverAssets[themeId] ?? const [];
+    final total = userPhotos.length + bundled.length;
+    if (total == 0) return null;
+
     final key = (videoId == null || videoId.isEmpty) ? 'default' : videoId;
-    final idx = key.hashCode.abs() % customGalleryPaths.length;
-    return customGalleryPaths[idx];
+    var hash = 0;
+    for (var i = 0; i < key.length; i++) {
+      hash = (hash * 31 + key.codeUnitAt(i)) & 0x7fffffff;
+    }
+    final idx = hash % total;
+    if (idx < userPhotos.length) {
+      return (path: userPhotos[idx], isFile: true);
+    }
+    return (path: bundled[idx - userPhotos.length], isFile: false);
+  }
+
+  String? customArtForTrack(String? videoId, {AppThemeId? themeId}) {
+    if (!useCustomGalleryForArt) return null;
+    final list = themeId != null
+        ? (_themeCustomGalleries[themeId.name] ?? const <String>[])
+        : customGalleryPaths;
+    if (list.isEmpty) return null;
+    final key = (videoId == null || videoId.isEmpty) ? 'default' : videoId;
+    final idx = key.hashCode.abs() % list.length;
+    return list[idx];
   }
 
   Future<void> load() async {
@@ -97,64 +138,78 @@ class SettingsController extends ChangeNotifier {
     backdropBlur = (prefs.getDouble('backdrop_blur') ?? 6.0).clamp(0.0, 24.0);
     bannerSlotIndex = (prefs.getInt('banner_slot_index') ?? 0).clamp(0, 2);
     useCustomGalleryForArt = prefs.getBool('use_custom_gallery_art') ?? true;
-    final savedPaths = prefs.getStringList('custom_gallery_paths') ?? [];
-    customGalleryPaths = savedPaths.where((p) => File(p).existsSync()).toList();
+    _themeCustomGalleries.clear();
+    for (final id in AppThemeId.values) {
+      final saved = prefs.getStringList('custom_gallery_theme_${id.name}') ?? [];
+      final existing = saved.where((p) => File(p).existsSync()).toList();
+      if (existing.isNotEmpty) {
+        _themeCustomGalleries[id.name] = existing;
+      }
+    }
     notifyListeners();
   }
 
-  Future<int> pickAndAddCustomGalleryImages() async {
+  Future<int> pickAndAddCustomGalleryImages(AppThemeId themeId) async {
     final picker = ImagePicker();
     final picked = await picker.pickMultiImage(imageQuality: 90, maxWidth: 1400);
     if (picked.isEmpty) return 0;
 
     final docs = await getApplicationDocumentsDirectory();
-    final dir = Directory('${docs.path}/custom_gallery');
+    final dir = Directory('${docs.path}/custom_gallery/${themeId.name}');
     if (!dir.existsSync()) {
       await dir.create(recursive: true);
     }
 
+    final list = _themeCustomGalleries.putIfAbsent(themeId.name, () => []);
     int added = 0;
     final now = DateTime.now().millisecondsSinceEpoch;
     for (final xfile in picked) {
       final src = File(xfile.path);
       if (!src.existsSync()) continue;
-      final ext = xfile.name.contains('.') ? xfile.name.split('.').last : 'jpg';
+      final rawExt = xfile.name.contains('.') ? xfile.name.split('.').last : 'jpg';
+      final safeExt = rawExt.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '').toLowerCase();
+      final ext = (safeExt == 'png' || safeExt == 'webp' || safeExt == 'jpeg')
+          ? safeExt
+          : 'jpg';
       final destPath = '${dir.path}/pin_${now}_$added.$ext';
       await src.copy(destPath);
-      customGalleryPaths.add(destPath);
+      list.add(destPath);
       added++;
     }
 
     if (added > 0) {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setStringList('custom_gallery_paths', customGalleryPaths);
+      await prefs.setStringList('custom_gallery_theme_${themeId.name}', list);
       notifyListeners();
     }
     return added;
   }
 
-  Future<void> removeCustomGalleryImage(int index) async {
-    if (index < 0 || index >= customGalleryPaths.length) return;
-    final removed = customGalleryPaths.removeAt(index);
+  Future<void> removeCustomGalleryImage(AppThemeId themeId, int index) async {
+    final list = _themeCustomGalleries[themeId.name];
+    if (list == null || index < 0 || index >= list.length) return;
+    final removed = list.removeAt(index);
     try {
       final f = File(removed);
       if (f.existsSync()) await f.delete();
     } catch (_) {}
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList('custom_gallery_paths', customGalleryPaths);
+    await prefs.setStringList('custom_gallery_theme_${themeId.name}', list);
     notifyListeners();
   }
 
-  Future<void> clearCustomGallery() async {
-    for (final p in customGalleryPaths) {
+  Future<void> clearCustomGallery(AppThemeId themeId) async {
+    final list = _themeCustomGalleries[themeId.name];
+    if (list == null || list.isEmpty) return;
+    for (final p in list) {
       try {
         final f = File(p);
         if (f.existsSync()) await f.delete();
       } catch (_) {}
     }
-    customGalleryPaths.clear();
+    list.clear();
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove('custom_gallery_paths');
+    await prefs.remove('custom_gallery_theme_${themeId.name}');
     notifyListeners();
   }
 

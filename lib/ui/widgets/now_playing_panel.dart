@@ -473,37 +473,113 @@ class _NowPlayingPanelState extends State<NowPlayingPanel> {
   ) {
     return SafeArea(
       top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(22, 8, 22, 16),
-        child: Column(
-          children: [
-            _buildTopBar(t, audio, pillText, style),
-            const SizedBox(height: 10),
-            Expanded(
-              child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 280),
-                switchInCurve: Curves.easeOutCubic,
-                switchOutCurve: Curves.easeInCubic,
-                child: _showLyrics
-                    ? LyricsView(key: const ValueKey('lyrics'), audio: audio)
-                    : CleanPlayerStage(
-                        key: ValueKey(
-                          'clean_${audio.settings.playerFrameMode.name}_${track?.videoId}',
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isLandscape =
+              constraints.maxWidth > constraints.maxHeight &&
+              constraints.maxHeight < 520;
+
+          if (isLandscape) {
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(18, 6, 18, 8),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    flex: _showLyrics ? 6 : 5,
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 240),
+                      child: _showLyrics
+                          ? LyricsView(
+                              key: const ValueKey('lyrics_land'),
+                              audio: audio,
+                            )
+                          : CleanPlayerStage(
+                              key: ValueKey(
+                                'clean_land_${audio.settings.playerFrameMode.name}_${track?.videoId}',
+                              ),
+                              tokens: t,
+                              audio: audio,
+                              track: track,
+                              frameMode: audio.settings.playerFrameMode,
+                              enableHero: widget.enableHero,
+                              compactLandscape: true,
+                            ),
+                    ),
+                  ),
+                  const SizedBox(width: 18),
+                  Expanded(
+                    flex: _showLyrics ? 5 : 6,
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _buildTopBar(t, audio, pillText, style),
+                        const SizedBox(height: 6),
+                        Text(
+                          track?.title ?? 'Sin pista activa',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: t.headingFont(TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                            color: t.textPrimary,
+                          )),
                         ),
-                        tokens: t,
-                        audio: audio,
-                        track: track,
-                        frameMode: audio.settings.playerFrameMode,
-                        enableHero: widget.enableHero,
-                      ),
+                        Text(
+                          track?.displayArtist ?? 'Elige una canción',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: t.bodyFont(TextStyle(
+                            fontSize: 12,
+                            color: t.textMuted,
+                          )),
+                        ),
+                        const Spacer(),
+                        _buildSeekSection(t, audio, track),
+                        const SizedBox(height: 6),
+                        _buildPlaybackControls(t, audio, track),
+                      ],
+                    ),
+                  ),
+                ],
               ),
+            );
+          }
+
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(22, 8, 22, 16),
+            child: Column(
+              children: [
+                _buildTopBar(t, audio, pillText, style),
+                const SizedBox(height: 10),
+                Expanded(
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 280),
+                    switchInCurve: Curves.easeOutCubic,
+                    switchOutCurve: Curves.easeInCubic,
+                    child: _showLyrics
+                        ? LyricsView(key: const ValueKey('lyrics'), audio: audio)
+                        : CleanPlayerStage(
+                            key: ValueKey(
+                              'clean_${audio.settings.playerFrameMode.name}_${track?.videoId}',
+                            ),
+                            tokens: t,
+                            audio: audio,
+                            track: track,
+                            frameMode: audio.settings.playerFrameMode,
+                            enableHero: widget.enableHero,
+                          ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                _buildSeekSection(t, audio, track),
+                const SizedBox(height: 12),
+                _buildPlaybackControls(t, audio, track),
+              ],
             ),
-            const SizedBox(height: 10),
-            _buildSeekSection(t, audio, track),
-            const SizedBox(height: 12),
-            _buildPlaybackControls(t, audio, track),
-          ],
-        ),
+          );
+        },
       ),
     );
   }

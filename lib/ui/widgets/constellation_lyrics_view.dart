@@ -42,13 +42,14 @@ class ConstellationLyricsView extends StatefulWidget {
 }
 
 class _ConstellationLyricsViewState extends State<ConstellationLyricsView>
-    with TickerProviderStateMixin {
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   static const double _bandHeight = 205.0;
 
   late final AnimationController _beamCtrl;
   late final AnimationController _cameraCtrl;
   double _cameraFrom = 0.0;
   double _cameraTo = 0.0;
+  bool _inForeground = true;
 
   double get _currentCameraVerse =>
       _cameraFrom +
@@ -58,6 +59,7 @@ class _ConstellationLyricsViewState extends State<ConstellationLyricsView>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     final safeIdx = _safeActiveIdx;
     _cameraFrom = safeIdx.toDouble();
     _cameraTo = safeIdx.toDouble();
@@ -71,6 +73,19 @@ class _ConstellationLyricsViewState extends State<ConstellationLyricsView>
       value: widget.initialProgress.clamp(0.0, 1.0),
     );
     _syncBeamAnimation(resetToInitial: true);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final fg = state == AppLifecycleState.resumed;
+    if (_inForeground == fg) return;
+    _inForeground = fg;
+    if (!fg) {
+      _beamCtrl.stop();
+      _cameraCtrl.stop();
+    } else {
+      _syncBeamAnimation(resetToInitial: true);
+    }
   }
 
   int get _safeActiveIdx =>
@@ -114,7 +129,7 @@ class _ConstellationLyricsViewState extends State<ConstellationLyricsView>
     if (resetToInitial) {
       _beamCtrl.value = widget.initialProgress.clamp(0.0, 1.0);
     }
-    if (!widget.isPlaying) {
+    if (!widget.isPlaying || !_inForeground) {
       _beamCtrl.stop();
       return;
     }
@@ -135,6 +150,7 @@ class _ConstellationLyricsViewState extends State<ConstellationLyricsView>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _beamCtrl.dispose();
     _cameraCtrl.dispose();
     super.dispose();

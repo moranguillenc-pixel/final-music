@@ -225,6 +225,8 @@ class _LyricsViewState extends State<LyricsView> {
         final hasTimestamps =
             audio.lyrics.any((l) => l.timestamp > Duration.zero);
         final isSynced = hasTimestamps && activeIdx >= 0;
+        // Never fake constellation timing on plain-text songs without timestamps
+        final showConstellation = _constellationMode && hasTimestamps;
 
         return Column(
           children: [
@@ -256,11 +258,11 @@ class _LyricsViewState extends State<LyricsView> {
                         ),
                       ),
                       child: Text(
-                        _constellationMode ? '✦ Constelación' : '≡ Lista',
+                        showConstellation ? '✦ Constelación' : '≡ Lista',
                         style: t.monoFont(TextStyle(
                           fontSize: 10,
                           fontWeight: FontWeight.w700,
-                          color: _constellationMode ? t.primary : t.textPrimary,
+                          color: showConstellation ? t.primary : t.textPrimary,
                           letterSpacing: 0.4,
                         )),
                       ),
@@ -438,7 +440,7 @@ class _LyricsViewState extends State<LyricsView> {
                             ),
                           ),
                         )
-                      : _constellationMode
+                      : showConstellation
                           ? ConstellationLyricsView(
                               tokens: t,
                               lines: audio.lyrics,

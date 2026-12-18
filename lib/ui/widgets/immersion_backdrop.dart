@@ -7,7 +7,6 @@ import 'package:flutter/material.dart';
 import '../../services/audio_controller.dart';
 import '../../services/settings_controller.dart';
 import '../../theme/app_themes.dart';
-import '../../theme/theme_covers.dart';
 
 /// Global immersion backdrop wrapping the entire app scaffold.
 /// Supports Character banners, the user's custom Pinterest gallery, or the
@@ -43,7 +42,8 @@ class ImmersionBackdrop extends StatelessWidget {
         final characterAsset = assets.isNotEmpty ? assets[slotIdx] : (tokens.bannerAsset ?? '');
         final track = audio.currentTrack;
         final coverUrl = track?.thumbnailUrl;
-        final customPath = settings.customArtForTrack(track?.videoId);
+        final customPath =
+            settings.customArtForTrack(track?.videoId, themeId: tokens.id);
 
         final blur = settings.backdropBlur;
         final decodeWidth = blur > 0.5 ? 220 : 720;
@@ -59,22 +59,21 @@ class ImmersionBackdrop extends StatelessWidget {
 
         Widget imageLayer;
         if (preferTrackCover) {
-          final themeCover = settings.useCustomGalleryForArt
-              ? themeCoverForTrack(tokens.id, track?.videoId)
-              : null;
-          if (settings.useCustomGalleryForArt &&
-              customPath != null &&
-              File(customPath).existsSync()) {
+          final resolved =
+              settings.resolveThemeCover(tokens.id, track?.videoId);
+          if (resolved != null &&
+              resolved.isFile &&
+              File(resolved.path).existsSync()) {
             imageLayer = Image.file(
-              File(customPath),
+              File(resolved.path),
               fit: BoxFit.cover,
               alignment: const Alignment(0, -0.25),
               cacheWidth: decodeWidth,
               errorBuilder: (_, _, _) => fallbackLayer(),
             );
-          } else if (themeCover != null) {
+          } else if (resolved != null && !resolved.isFile) {
             imageLayer = Image.asset(
-              themeCover,
+              resolved.path,
               fit: BoxFit.cover,
               alignment: const Alignment(0, -0.25),
               cacheWidth: decodeWidth,

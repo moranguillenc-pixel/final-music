@@ -94,7 +94,6 @@ const Map<AppThemeId, List<String>> themeCoverAssets = {
     'assets/covers/blackCat/13.jpg',
     'assets/covers/blackCat/14.jpg',
     'assets/covers/blackCat/15.jpg',
-    'assets/covers/blackCat/16.jpg',
     'assets/covers/blackCat/17.jpg',
     'assets/covers/blackCat/18.jpg',
     'assets/covers/blackCat/19.jpg',

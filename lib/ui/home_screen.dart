@@ -6,7 +6,6 @@ import 'package:flutter/material.dart';
 import '../services/audio_controller.dart';
 import '../services/settings_controller.dart';
 import '../theme/app_themes.dart';
-import '../theme/theme_covers.dart';
 import 'widgets/animated_eq_bars.dart';
 import 'widgets/eq_sheet.dart';
 import 'widgets/home_tab.dart';
@@ -672,12 +671,13 @@ class _HomeScreenState extends State<HomeScreen> {
                                 child: ClipRRect(
                                   borderRadius: BorderRadius.circular(10),
                                   child: () {
-                                    final customPath = widget.settings
-                                        .customArtForTrack(track.videoId);
-                                    if (customPath != null &&
-                                        File(customPath).existsSync()) {
+                                    final resolved = widget.settings
+                                        .resolveThemeCover(t.id, track.videoId);
+                                    if (resolved != null &&
+                                        resolved.isFile &&
+                                        File(resolved.path).existsSync()) {
                                       return Image.file(
-                                        File(customPath),
+                                        File(resolved.path),
                                         width: 42,
                                         height: 42,
                                         cacheWidth: 96,
@@ -685,12 +685,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                         alignment: const Alignment(0, -0.35),
                                       );
                                     }
-                                    final themeCover = widget.settings.useCustomGalleryForArt
-                                        ? themeCoverForTrack(t.id, track.videoId)
-                                        : null;
-                                    if (themeCover != null) {
+                                    if (resolved != null && !resolved.isFile) {
                                       return Image.asset(
-                                        themeCover,
+                                        resolved.path,
                                         width: 42,
                                         height: 42,
                                         cacheWidth: 96,
