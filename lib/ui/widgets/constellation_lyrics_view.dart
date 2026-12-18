@@ -47,9 +47,24 @@ class _ConstellationLyricsViewState extends State<ConstellationLyricsView>
 
   late final AnimationController _beamCtrl;
   late final AnimationController _cameraCtrl;
+  final ValueNotifier<int> _paintTick = ValueNotifier<int>(0);
+  int _lastPaintMs = 0;
   double _cameraFrom = 0.0;
   double _cameraTo = 0.0;
   bool _inForeground = true;
+
+  void _onAnimTick() {
+    if (!_inForeground) return;
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final atBoundary = _beamCtrl.value == 0.0 ||
+        _beamCtrl.value == 1.0 ||
+        _cameraCtrl.value == 1.0;
+    // Cap repaints to ~24fps (42ms) to cut 90/120Hz raster & main-thread CPU by ~75%
+    if (atBoundary || (nowMs - _lastPaintMs) >= 42) {
+      _lastPaintMs = nowMs;
+      _paintTick.value++;
+    }
+  }
 
   double get _currentCameraVerse =>
       _cameraFrom +
@@ -72,6 +87,8 @@ class _ConstellationLyricsViewState extends State<ConstellationLyricsView>
       vsync: this,
       value: widget.initialProgress.clamp(0.0, 1.0),
     );
+    _beamCtrl.addListener(_onAnimTick);
+    _cameraCtrl.addListener(_onAnimTick);
     _syncBeamAnimation(resetToInitial: true);
   }
 
@@ -151,6 +168,9 @@ class _ConstellationLyricsViewState extends State<ConstellationLyricsView>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _beamCtrl.removeListener(_onAnimTick);
+    _cameraCtrl.removeListener(_onAnimTick);
+    _paintTick.dispose();
     _beamCtrl.dispose();
     _cameraCtrl.dispose();
     super.dispose();
@@ -246,9 +266,9 @@ class _ConstellationLyricsViewState extends State<ConstellationLyricsView>
                   final size =
                       Size(constraints.maxWidth, constraints.maxHeight);
 
-                  return AnimatedBuilder(
-                    animation: Listenable.merge([_beamCtrl, _cameraCtrl]),
-                    builder: (context, _) {
+                  return ValueListenableBuilder<int>(
+                    valueListenable: _paintTick,
+                    builder: (context, _, _) {
                       final camVerse = _currentCameraVerse;
                       final beamP = _beamCtrl.value.clamp(0.0, 1.0);
 
@@ -626,5 +646,18 @@ class _ContinuousConstellationPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _ContinuousConstellationPainter old) => true;
+  bool shouldRepaint(covariant _ContinuousConstellationPainter old) {
+    if ((old.cameraVerse - cameraVerse).abs() > 0.004) return true;
+    if (old.layers.length != layers.length) return true;
+    if (old.primaryColor != primaryColor || old.starColor != starColor) {
+      return true;
+    }
+    if (layers.isNotEmpty && old.layers.isNotEmpty) {
+      final a = layers.last;
+      final b = old.layers.last;
+      if (a.verseIdx != b.verseIdx) return true;
+      if ((a.progress - b.progress).abs() > 0.008) return true;
+    }
+    return false;
+  }
 }

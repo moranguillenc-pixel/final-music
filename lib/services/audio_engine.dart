@@ -79,6 +79,7 @@ class AndroidJustAudioEngine implements AudioEngine {
           prioritizeTimeOverSizeThresholds: false,
         ),
       ),
+      androidOffloadSchedulingEnabled: true,
       handleInterruptions: false,
     );
 
