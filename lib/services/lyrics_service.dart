@@ -248,17 +248,17 @@ class LyricsService {
       caseSensitive: false,
     ).hasMatch('${track.title} ${track.artist}');
 
-    // Step 2: LRCLIB (/api/get then /api/search with smart ±25s duration scoring)
+    // Step 2: LRCLIB (/api/get then /api/search with strict <=6s duration scoring)
     String? raw = await _fetchFromLrclib(
       meta: meta,
       durationSec: targetDur,
       wantSpanish: wantSpanish,
     );
 
-    // Step 2.5: YouTube native timedtext captions (real [mm:ss] sync for MV/anime/K-pop)
-    raw ??= await _fetchFromYouTubeCaptions(
-      track.videoId,
-      wantSpanish: wantSpanish,
+    // Step 2.5: NetEase Cloud Music synced LRC fallback (strong on anime/K-Pop/pop)
+    raw ??= await _fetchFromNetease(
+      meta: meta,
+      durationSec: targetDur,
     );
 
     // Step 3: YouTube Music native lyrics (InnerTube WEB_REMIX)
@@ -564,113 +564,107 @@ class LyricsService {
     return plain.isNotEmpty ? plain : null;
   }
 
-  /// Extracts real timed captions from YouTube's InnerTube player API (`fmt=json3`)
-  /// and converts them into standard `[mm:ss.xx]` LRC lines.
-  Future<String?> _fetchFromYouTubeCaptions(
-    String videoId, {
-    required bool wantSpanish,
+  /// Fetches synced `[mm:ss.xxx]` LRC from NetEase Cloud Music (`music.163.com`).
+  /// Validates artist + title + duration (<= 7s) to prevent mismatched lyrics.
+  Future<String?> _fetchFromNetease({
+    required SanitizedMeta meta,
+    required int durationSec,
   }) async {
+    if (meta.artistHints.isEmpty) return null;
+    final cleanTitle = meta.splitTitle ?? meta.title;
+    if (cleanTitle.isEmpty) return null;
+
+    final query = meta.artist.isNotEmpty
+        ? '${meta.artist} $cleanTitle'
+        : '${meta.artistHints.first} $cleanTitle';
+    final targetTitle = _normCompare(cleanTitle);
+
     try {
+      final searchUri = Uri.https('music.163.com', '/api/search/get', {
+        'type': '1',
+        'limit': '5',
+        's': query,
+      });
       final resp = await http
-          .post(
-            Uri.parse(
-              'https://www.youtube.com/youtubei/v1/player?prettyPrint=false',
-            ),
+          .get(
+            searchUri,
             headers: const {
-              'Content-Type': 'application/json',
-              'User-Agent': _userAgent,
-              'Origin': 'https://www.youtube.com',
+              'User-Agent': 'Mozilla/5.0',
+              'Referer': 'https://music.163.com/',
             },
-            body: jsonEncode({
-              'videoId': videoId,
-              'context': {
-                'client': {
-                  'clientName': 'WEB',
-                  'clientVersion': '2.20250101.00.00',
-                  'hl': wantSpanish ? 'es' : 'en',
-                },
-              },
-            }),
           )
           .timeout(_httpTimeout);
       if (resp.statusCode != 200) return null;
 
       final data = jsonDecode(resp.body) as Map<String, dynamic>;
-      final captions = data['captions'] as Map<String, dynamic>?;
-      final renderer =
-          captions?['playerCaptionsTracklistRenderer'] as Map<String, dynamic>?;
-      final tracks = renderer?['captionTracks'] as List<dynamic>?;
-      if (tracks == null || tracks.isEmpty) return null;
+      final songs = (data['result'] as Map<String, dynamic>?)?['songs'] as List<dynamic>?;
+      if (songs == null || songs.isEmpty) return null;
 
-      // Prefer manual (non-ASR) captions; prioritize Spanish if requested.
-      Map<String, dynamic>? chosen;
-      var bestRank = -1;
-      for (final item in tracks) {
-        final tr = item as Map<String, dynamic>;
-        final url = tr['baseUrl'] as String?;
-        if (url == null || url.isEmpty) continue;
-        final kind = (tr['kind'] as String?) ?? '';
-        final lang = ((tr['languageCode'] as String?) ?? '').toLowerCase();
-        var rank = kind == 'asr' ? 1 : 10;
-        if (wantSpanish && lang.startsWith('es')) {
-          rank += 5;
-        } else if (!wantSpanish && (lang.startsWith('es') || lang.startsWith('en'))) {
-          rank += 3;
+      int? bestId;
+      var bestDiff = 999;
+      for (final item in songs) {
+        final s = item as Map<String, dynamic>;
+        final id = (s['id'] as num?)?.toInt();
+        if (id == null) continue;
+        final name = _normCompare((s['name'] as String?) ?? '');
+        final artists = (s['artists'] as List<dynamic>?)
+                ?.map((a) => ((a as Map<String, dynamic>)['name'] as String?) ?? '')
+                .join(' ') ??
+            '';
+        final durSec = ((s['duration'] as num?)?.toInt() ?? 0) ~/ 1000;
+
+        if (!_artistMatchesCandidate(artists, meta.artistHints)) continue;
+        if (targetTitle.isNotEmpty &&
+            !name.contains(targetTitle) &&
+            !targetTitle.contains(name)) {
+          continue;
         }
-        if (rank > bestRank) {
-          bestRank = rank;
-          chosen = tr;
+        final diff = (durationSec > 0 && durSec > 0)
+            ? (durSec - durationSec).abs()
+            : 0;
+        if (durationSec > 0 && diff > 7) continue;
+
+        if (diff < bestDiff) {
+          bestDiff = diff;
+          bestId = id;
         }
       }
-      if (chosen == null) return null;
+      if (bestId == null) return null;
 
-      final baseUrl = chosen['baseUrl'] as String;
-      final sep = baseUrl.contains('?') ? '&' : '?';
-      final capResp = await http
+      final lyricUri = Uri.https('music.163.com', '/api/song/lyric', {
+        'id': '$bestId',
+        'lv': '1',
+      });
+      final lResp = await http
           .get(
-            Uri.parse('$baseUrl${sep}fmt=json3'),
-            headers: const {'User-Agent': _userAgent},
+            lyricUri,
+            headers: const {
+              'User-Agent': 'Mozilla/5.0',
+              'Referer': 'https://music.163.com/',
+            },
           )
           .timeout(_httpTimeout);
-      if (capResp.statusCode != 200) return null;
+      if (lResp.statusCode != 200) return null;
 
-      final capJson = jsonDecode(capResp.body) as Map<String, dynamic>;
-      final events = capJson['events'] as List<dynamic>?;
-      if (events == null || events.isEmpty) return null;
+      final lData = jsonDecode(lResp.body) as Map<String, dynamic>;
+      final rawLrc = ((lData['lrc'] as Map<String, dynamic>?)?['lyric'] as String?)?.trim();
+      if (rawLrc == null || rawLrc.isEmpty) return null;
 
-      final noiseRe = RegExp(
-        r'^[\[\(\♪♫\s]*(music|música|musica|applause|aplausos|instrumental|laughter|risas|cheering)[\]\)\♪♫\s]*$',
-        caseSensitive: false,
+      // Strip Chinese metadata header credits (作词/作曲/编曲/制作人)
+      final creditRe = RegExp(
+        r'^\[[\d:.]+\]\s*(作词|作曲|编曲|制作人|混音|录音|吉他|贝斯|鼓|和声)\s*[:：]',
       );
-      final buf = StringBuffer();
-      var validLines = 0;
-
-      for (final ev in events) {
-        final m = ev as Map<String, dynamic>;
-        final startMs = (m['tStartMs'] as num?)?.toInt();
-        final segs = m['segs'] as List<dynamic>?;
-        if (startMs == null || segs == null || segs.isEmpty) continue;
-
-        final text = segs
-            .map((s) => (s as Map<String, dynamic>)['utf8'] as String? ?? '')
-            .join()
-            .replaceAll('\n', ' ')
-            .replaceAll(RegExp(r'\s+'), ' ')
-            .trim();
-        if (text.isEmpty || text.length < 2 || noiseRe.hasMatch(text)) continue;
-
-        final totalSec = startMs ~/ 1000;
-        final mins = (totalSec ~/ 60).toString().padLeft(2, '0');
-        final secs = (totalSec % 60).toString().padLeft(2, '0');
-        final cs = ((startMs % 1000) ~/ 10).toString().padLeft(2, '0');
-        buf.writeln('[$mins:$secs.$cs] $text');
-        validLines++;
-      }
-
-      if (validLines < 4) return null;
-      return buf.toString().trim();
+      final cleaned = rawLrc
+          .split('\n')
+          .where((line) => !creditRe.hasMatch(line.trim()))
+          .join('\n')
+          .trim();
+      final parsed = _parseLrc(cleaned);
+      final hasSync = parsed.any((l) => l.timestamp > Duration.zero);
+      if (!hasSync || parsed.length < 4) return null;
+      return cleaned;
     } catch (e) {
-      debugPrint('[CARLITOS_LYRICS] yt captions error: $e');
+      debugPrint('[CARLITOS_LYRICS] netease error: $e');
       return null;
     }
   }
