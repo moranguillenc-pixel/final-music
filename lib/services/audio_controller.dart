@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:audio_session/audio_session.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -128,7 +129,12 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
   bool _restoredLocalQueue = false;
   double? _currentLoudnessDb;
   int _playRequestId = 0;
+  static const _networkChannel = MethodChannel('com.carlitos.music/network');
+
   bool _appInForeground = true;
+  bool _pendingCloudSync = false;
+  bool _pendingHistorySync = false;
+  TrackItem? _pendingLyricsTrack;
   bool _pausedByInterruption = false;
   List<WrappedSongStat> cachedRecent = [];
   List<WrappedSongStat> cachedTop = [];
@@ -202,6 +208,41 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
       if (_hasOpenedCurrent || _lastKnownPos > Duration.zero) {
         positionNotifier.value = _lastKnownPos;
       }
+      // Flush deferred network work accumulated while screen was off.
+      final pendingTrack = _pendingLyricsTrack;
+      _pendingLyricsTrack = null;
+      if (pendingTrack != null && currentTrack?.videoId == pendingTrack.videoId) {
+        unawaited(_loadLyricsFor(pendingTrack));
+      }
+      if (_pendingCloudSync) {
+        _pendingCloudSync = false;
+        final t = currentTrack;
+        if (t != null) {
+          unawaited(cloudSync.pushPlaybackState(
+            track: t,
+            position: _effectivePosition,
+            isPlaying: isPlaying,
+          ));
+          unawaited(cloudSync.pushPlaylistOrder(
+            sortMode.name,
+            queue.map((item) => item.videoId).toList(),
+          ));
+        }
+      }
+      if (_pendingHistorySync) {
+        _pendingHistorySync = false;
+        unawaited(syncHistoryBatch());
+      }
+    }
+  }
+
+  Future<bool> _isOnUnmeteredNetwork() async {
+    if (!Platform.isAndroid) return true;
+    try {
+      final res = await _networkChannel.invokeMethod<bool>('isUnmetered');
+      return res ?? false;
+    } catch (_) {
+      return false;
     }
   }
 
@@ -352,7 +393,7 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
       if (isPlaying && currentTrack != null) {
         _sessionTrack = currentTrack;
         _sessionListenedSeconds += 5;
-        if (_sessionListenedSeconds % 30 == 0) {
+        if (_appInForeground && _sessionListenedSeconds % 30 == 0) {
           unawaited(_saveLocalPlaybackState());
         }
         if (_appInForeground && _sessionListenedSeconds % 120 == 0) {
@@ -498,6 +539,9 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
     _subs.add(engine.playingStream.listen((v) {
       if (v) {
         _expectingPlayback = true;
+      } else {
+        _expectingPlayback = false;
+        _cancelBufferingWatchdog();
       }
       if (isPlaying == v) return;
       isPlaying = v;
@@ -648,7 +692,12 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
     _expectingPlayback = false;
     _cancelBufferingWatchdog();
     await engine.pause();
-    unawaited(syncHistoryBatch());
+    unawaited(_saveLocalPlaybackState());
+    if (_appInForeground) {
+      unawaited(syncHistoryBatch());
+    } else {
+      _pendingHistorySync = true;
+    }
   }
 
   /// Batch bidirectional sync of `listening_history` with Supabase.
@@ -1449,17 +1498,19 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
       String sourceUri;
       Map<String, String>? headers;
       bool isLocal = false;
-      final preloaded = yt.getPreloadedPath(track.videoId);
-      if (track.isDownloaded && await File(track.localPath!).exists()) {
+      final localMatch = (track.isDownloaded &&
+              track.localPath != null &&
+              await File(track.localPath!).exists())
+          ? (path: track.localPath!, isOffline: true)
+          : await yt.findLocalAudioPath(track.videoId);
+      if (localMatch != null) {
         if (reqId != _playRequestId) return;
-        sourceUri = track.localPath!;
+        sourceUri = localMatch.path;
         isLocal = true;
-        activeCodec = 'OFFLINE';
-        _currentLoudnessDb = track.loudnessDb;
-      } else if (preloaded != null) {
-        sourceUri = preloaded;
-        isLocal = true;
-        activeCodec = 'INSTANT OPUS';
+        final isM4a = localMatch.path.toLowerCase().endsWith('.m4a');
+        activeCodec = localMatch.isOffline
+            ? 'OFFLINE'
+            : (isM4a ? 'CACHE AAC' : 'CACHE OPUS');
         _currentLoudnessDb = track.loudnessDb;
       } else {
         ResolvedAudioStream stream;
@@ -1508,29 +1559,41 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
       _hasOpenedCurrent = true;
       unawaited(_saveLocalPlaybackState());
       final activeTrack = currentTrack ?? track;
-      unawaited(cloudSync.pushPlaybackState(
-        track: activeTrack,
-        position: Duration.zero,
-        isPlaying: true,
-      ));
-      unawaited(cloudSync.pushPlaylistOrder(
-        sortMode.name,
-        queue.map((t) => t.videoId).toList(),
-      ));
+      if (_appInForeground) {
+        unawaited(cloudSync.pushPlaybackState(
+          track: activeTrack,
+          position: Duration.zero,
+          isPlaying: true,
+        ));
+        unawaited(cloudSync.pushPlaylistOrder(
+          sortMode.name,
+          queue.map((t) => t.videoId).toList(),
+        ));
+      } else {
+        // Defer Supabase sync until the app returns to foreground so 5G stays asleep.
+        _pendingCloudSync = true;
+      }
 
-      // Preload next track audio file into temp cache for <0.1s skip!
+      // Preload next track ONLY on unmetered Wi-Fi (never over 5G/cellular in background).
       if (settings.preloadNextTrack && !settings.dataSaver) {
-        if (currentIndex + 1 < queue.length) {
-          unawaited(yt.preloadAudioFile(queue[currentIndex + 1].videoId));
-        }
-        if (currentIndex + 2 < queue.length) {
-          unawaited(yt.prefetch(queue[currentIndex + 2].videoId));
-        }
+        unawaited(_isOnUnmeteredNetwork().then((unmetered) {
+          if (!unmetered) return;
+          if (currentIndex + 1 < queue.length) {
+            unawaited(yt.preloadAudioFile(queue[currentIndex + 1].videoId));
+          }
+          if (currentIndex + 2 < queue.length) {
+            unawaited(yt.prefetch(queue[currentIndex + 2].videoId));
+          }
+        }));
       }
       if (settings.autoTranslateLyrics) {
         showSpanishTranslation = true;
       }
-      unawaited(_loadLyricsFor(activeTrack));
+      if (_appInForeground) {
+        unawaited(_loadLyricsFor(activeTrack));
+      } else {
+        _pendingLyricsTrack = activeTrack;
+      }
     } catch (e) {
       if (reqId != _playRequestId) return;
       _isLoadingNewTrack = false;

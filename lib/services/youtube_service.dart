@@ -139,9 +139,44 @@ class YoutubeService {
   final Set<String> _preloading = {};
   String? _visitorData;
 
+  static const int _maxPreloadedFiles = 30;
+
   String? getPreloadedPath(String videoId) {
     final path = _preloadedFiles[videoId];
     if (path != null && File(path).existsSync()) return path;
+    return null;
+  }
+
+  /// Checks both `offline_audio/` and `preload_audio/` on disk so downloaded or
+  /// previously cached tracks always play from `AudioSource.file` with zero network,
+  /// even across app restarts.
+  Future<({String path, bool isOffline})?> findLocalAudioPath(String videoId) async {
+    if (!_validIdRegex.hasMatch(videoId)) return null;
+    try {
+      final supportDir = await getApplicationSupportDirectory();
+      final offlineDir = Directory(p.join(supportDir.path, 'offline_audio'));
+      for (final ext in const ['m4a', 'webm']) {
+        final f = File(p.join(offlineDir.path, '$videoId.$ext'));
+        if (await f.exists() && await f.length() > 4096) {
+          return (path: f.path, isOffline: true);
+        }
+      }
+    } catch (_) {}
+
+    final mem = getPreloadedPath(videoId);
+    if (mem != null) return (path: mem, isOffline: false);
+
+    try {
+      final tempDir = await getTemporaryDirectory();
+      final cacheDir = Directory(p.join(tempDir.path, 'preload_audio'));
+      for (final ext in const ['m4a', 'webm']) {
+        final f = File(p.join(cacheDir.path, '$videoId.$ext'));
+        if (await f.exists() && await f.length() > 4096) {
+          _preloadedFiles[videoId] = f.path;
+          return (path: f.path, isOffline: false);
+        }
+      }
+    } catch (_) {}
     return null;
   }
 
@@ -214,8 +249,9 @@ class YoutubeService {
       }
       _preloadedFiles[videoId] = outFile.path;
 
-      // Keep at most 6 preloaded files (LRU eviction)
-      while (_preloadedFiles.length > 6) {
+      // Keep up to 30 preloaded files (LRU eviction) so repeating a playlist
+      // over 5G plays straight from disk instead of re-downloading every track.
+      while (_preloadedFiles.length > _maxPreloadedFiles) {
         final oldestKey = _preloadedFiles.keys.first;
         final oldestPath = _preloadedFiles.remove(oldestKey);
         if (oldestPath != null) {

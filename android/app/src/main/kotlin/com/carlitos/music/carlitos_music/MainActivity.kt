@@ -1,8 +1,11 @@
 package com.carlitos.music.carlitos_music
 
 import android.Manifest
+import android.content.Context
 import android.content.pm.PackageManager
 import android.media.audiofx.Visualizer
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Handler
 import android.os.Looper
 import androidx.core.app.ActivityCompat
@@ -18,6 +21,7 @@ import kotlin.math.pow
 class MainActivity : AudioServiceActivity() {
     companion object {
         private const val WIDGET_CHANNEL = "com.carlitos.music/widget"
+        private const val NETWORK_CHANNEL = "com.carlitos.music/network"
         private const val VIS_METHOD_CHANNEL = "com.carlitos.music/visualizer/methods"
         private const val VIS_EVENT_CHANNEL = "com.carlitos.music/visualizer/events"
         private const val REQ_RECORD_AUDIO = 9401
@@ -41,6 +45,15 @@ class MainActivity : AudioServiceActivity() {
                     val isPlaying = call.argument<Boolean>("isPlaying") ?: false
                     MusicAppWidgetProvider.saveAndRefresh(this, title, artist, isPlaying)
                     result.success(true)
+                } else {
+                    result.notImplemented()
+                }
+            }
+
+        MethodChannel(messenger, NETWORK_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                if (call.method == "isUnmetered") {
+                    result.success(isOnUnmeteredNetwork())
                 } else {
                     result.notImplemented()
                 }
@@ -197,6 +210,24 @@ class MainActivity : AudioServiceActivity() {
                 vis.release()
             } catch (_: Exception) {}
         }
+    }
+
+    private fun isOnUnmeteredNetwork(): Boolean {
+        return try {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                ?: return false
+            val net = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(net) ?: return false
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    override fun onPause() {
+        stopVisualizer()
+        super.onPause()
     }
 
     override fun onDestroy() {

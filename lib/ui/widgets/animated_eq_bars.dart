@@ -155,12 +155,14 @@ class AnimatedPlayPauseIcon extends StatefulWidget {
 }
 
 class _AnimatedPlayPauseIconState extends State<AnimatedPlayPauseIcon>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final AnimationController _ctrl;
+  bool _inForeground = true;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _ctrl = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 220),
@@ -169,9 +171,21 @@ class _AnimatedPlayPauseIconState extends State<AnimatedPlayPauseIcon>
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _inForeground = state == AppLifecycleState.resumed;
+    if (!_inForeground && _ctrl.isAnimating) {
+      _ctrl.value = widget.isPlaying ? 1.0 : 0.0;
+    }
+  }
+
+  @override
   void didUpdateWidget(covariant AnimatedPlayPauseIcon oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.isPlaying != widget.isPlaying) {
+      if (!_inForeground) {
+        _ctrl.value = widget.isPlaying ? 1.0 : 0.0;
+        return;
+      }
       if (widget.isPlaying) {
         _ctrl.forward();
       } else {
@@ -182,6 +196,7 @@ class _AnimatedPlayPauseIconState extends State<AnimatedPlayPauseIcon>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _ctrl.dispose();
     super.dispose();
   }
