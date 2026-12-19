@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart' as ja;
 import 'package:media_kit/media_kit.dart' as mk;
@@ -134,7 +135,18 @@ class AndroidJustAudioEngine implements AudioEngine {
   int? get androidAudioSessionId => _audioSessionId;
 
   @override
-  Future<void> configure() async {}
+  Future<void> configure() async {
+    try {
+      await _player.setAndroidAudioAttributes(
+        const AndroidAudioAttributes(
+          contentType: AndroidAudioContentType.music,
+          usage: AndroidAudioUsage.media,
+        ),
+      );
+    } catch (e) {
+      debugPrint('[CARLITOS_ERR] setAndroidAudioAttributes: $e');
+    }
+  }
 
   @override
   Future<void> open(

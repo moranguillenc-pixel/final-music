@@ -757,6 +757,22 @@ class DatabaseService {
         .toList();
   }
 
+  /// Returns top [limit] most-listened video IDs ordered by total listening
+  /// time and play count (used to warm the Wi-Fi-only disk cache).
+  Future<List<String>> getTopVideoIds({int limit = 100}) async {
+    final database = await db;
+    final rows = await database.rawQuery('''
+      SELECT video_id,
+             SUM(seconds_listened) AS total_sec,
+             COUNT(*) AS plays
+      FROM listening_history
+      GROUP BY video_id
+      ORDER BY total_sec DESC, plays DESC
+      LIMIT ?
+    ''', [limit]);
+    return rows.map((r) => r['video_id'] as String).toList();
+  }
+
   Future<WrappedStats> getWrappedStats() async {
     final database = await db;
     final totals = await database.rawQuery('''

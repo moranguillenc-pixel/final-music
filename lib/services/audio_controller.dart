@@ -134,6 +134,8 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
   bool _appInForeground = true;
   bool _pendingCloudSync = false;
   bool _pendingHistorySync = false;
+  bool _isWarmingTopCache = false;
+  bool _topCacheWarmedThisSession = false;
   TrackItem? _pendingLyricsTrack;
   bool _pausedByInterruption = false;
   List<WrappedSongStat> cachedRecent = [];
@@ -233,6 +235,44 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
         _pendingHistorySync = false;
         unawaited(syncHistoryBatch());
       }
+      if (!_topCacheWarmedThisSession) {
+        unawaited(_maybeWarmTopCacheOnWifi());
+      }
+    }
+  }
+
+  /// Option B: caches up to the Top 100 most-listened tracks from
+  /// `listening_history` ONLY on unmetered Wi-Fi (max 15 new files per
+  /// session, spaced 1.5 s apart) so frequent tracks play from disk with 0 B
+  /// over 5G without downloading the entire 1,956-song library.
+  Future<void> _maybeWarmTopCacheOnWifi() async {
+    if (_isWarmingTopCache || _topCacheWarmedThisSession) return;
+    if (!_appInForeground || !settings.preloadNextTrack || settings.dataSaver) return;
+    if (!await _isOnUnmeteredNetwork()) return;
+
+    _isWarmingTopCache = true;
+    try {
+      final topIds = await db.getTopVideoIds(limit: 100);
+      var downloaded = 0;
+      const maxPerSession = 15;
+      for (final id in topIds) {
+        if (!_appInForeground || !settings.preloadNextTrack || settings.dataSaver) break;
+        if (!await _isOnUnmeteredNetwork()) break;
+        final existing = await yt.findLocalAudioPath(id);
+        if (existing != null) continue;
+        await yt.preloadAudioFile(id);
+        downloaded++;
+        if (downloaded >= maxPerSession) break;
+        await Future.delayed(const Duration(milliseconds: 1500));
+      }
+      _topCacheWarmedThisSession = downloaded < maxPerSession;
+      if (downloaded > 0) {
+        debugPrint('[CARLITOS_CACHE] Top-100 Wi-Fi warm cached $downloaded new tracks');
+      }
+    } catch (e) {
+      debugPrint('[CARLITOS_CACHE] warm error: $e');
+    } finally {
+      _isWarmingTopCache = false;
     }
   }
 
@@ -974,6 +1014,7 @@ class AudioController extends ChangeNotifier with WidgetsBindingObserver {
     unawaited(syncHistoryBatch());
     unawaited(checkRemoteHandoff());
     unawaited(_pullCloudPlaylistOrder());
+    unawaited(_maybeWarmTopCacheOnWifi());
   }
 
   Future<void> _configureAudioSession() async {

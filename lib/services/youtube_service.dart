@@ -139,7 +139,7 @@ class YoutubeService {
   final Set<String> _preloading = {};
   String? _visitorData;
 
-  static const int _maxPreloadedFiles = 30;
+  static const int _maxPreloadedFiles = 100;
 
   String? getPreloadedPath(String videoId) {
     final path = _preloadedFiles[videoId];
@@ -149,7 +149,7 @@ class YoutubeService {
 
   /// Checks both `offline_audio/` and `preload_audio/` on disk so downloaded or
   /// previously cached tracks always play from `AudioSource.file` with zero network,
-  /// even across app restarts.
+  /// even across app restarts. Updates mtime for true disk-backed LRU retention.
   Future<({String path, bool isOffline})?> findLocalAudioPath(String videoId) async {
     if (!_validIdRegex.hasMatch(videoId)) return null;
     try {
@@ -164,7 +164,12 @@ class YoutubeService {
     } catch (_) {}
 
     final mem = getPreloadedPath(videoId);
-    if (mem != null) return (path: mem, isOffline: false);
+    if (mem != null) {
+      try {
+        await File(mem).setLastModified(DateTime.now());
+      } catch (_) {}
+      return (path: mem, isOffline: false);
+    }
 
     try {
       final tempDir = await getTemporaryDirectory();
@@ -173,6 +178,9 @@ class YoutubeService {
         final f = File(p.join(cacheDir.path, '$videoId.$ext'));
         if (await f.exists() && await f.length() > 4096) {
           _preloadedFiles[videoId] = f.path;
+          try {
+            await f.setLastModified(DateTime.now());
+          } catch (_) {}
           return (path: f.path, isOffline: false);
         }
       }
@@ -249,17 +257,33 @@ class YoutubeService {
       }
       _preloadedFiles[videoId] = outFile.path;
 
-      // Keep up to 30 preloaded files (LRU eviction) so repeating a playlist
-      // over 5G plays straight from disk instead of re-downloading every track.
-      while (_preloadedFiles.length > _maxPreloadedFiles) {
-        final oldestKey = _preloadedFiles.keys.first;
-        final oldestPath = _preloadedFiles.remove(oldestKey);
-        if (oldestPath != null) {
-          try {
-            await File(oldestPath).delete();
-          } catch (_) {}
+      // Keep up to 100 preloaded files on disk (true mtime-based LRU eviction)
+      // so the user's most-played tracks stream 0 bytes over 5G.
+      try {
+        final files = await cacheDir
+            .list()
+            .where((e) => e is File && !e.path.endsWith('.part'))
+            .cast<File>()
+            .toList();
+        if (files.length > _maxPreloadedFiles) {
+          final stats = <(File, DateTime)>[];
+          for (final f in files) {
+            try {
+              stats.add((f, await f.lastModified()));
+            } catch (_) {}
+          }
+          stats.sort((a, b) => a.$2.compareTo(b.$2));
+          final excess = stats.length - _maxPreloadedFiles;
+          for (var i = 0; i < excess; i++) {
+            final victim = stats[i].$1;
+            final victimName = p.basenameWithoutExtension(victim.path);
+            _preloadedFiles.remove(victimName);
+            try {
+              await victim.delete();
+            } catch (_) {}
+          }
         }
-      }
+      } catch (_) {}
     } catch (_) {
       // Best-effort preload
     } finally {
